@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>rxi/fe Lisp VM - 128x128 Zoom 4 (No Rect)</title>
+    <style>
+        body {
+            background-color: #121212;
+            color: #00ff66;
+            font-family: 'Courier New', Courier, monospace;
+            margin: 0;
+            padding: 15px;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            box-sizing: border-box;
+        }
+        h1 {
+            font-size: 1.1rem;
+            margin: 0 0 10px 0;
+            color: #ffffff;
+            border-bottom: 1px solid #333;
+            padding-bottom: 5px;
+        }
+        .main-container {
+            display: flex;
+            flex: 1;
+            gap: 15px;
+            overflow: hidden;
+        }
+        .pane {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            background-color: #0a0a0a;
+            border: 1px solid #333;
+            border-radius: 6px;
+            padding: 10px;
+            box-shadow: inset 0 0 10px rgba(0,0,0,0.8);
+        }
+        .pane-title {
+            font-size: 0.85rem;
+            color: #888;
+            margin-bottom: 6px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        #editor-pane {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+        }
+        #code-input {
+            flex: 1;
+            background-color: #161616;
+            border: 1px solid #444;
+            color: #00ff66;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 0.95rem;
+            padding: 10px;
+            border-radius: 4px;
+            resize: none;
+            outline: none;
+            line-height: 1.4;
+        }
+        #code-input:focus {
+            border-color: #00ff66;
+        }
+        .controls {
+            margin-top: 10px;
+            display: flex;
+            gap: 10px;
+        }
+        button {
+            background-color: #00ff66;
+            color: #000;
+            border: none;
+            padding: 8px 16px;
+            font-family: 'Courier New', Courier, monospace;
+            font-weight: bold;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        button:hover {
+            background-color: #00cc52;
+        }
+        #canvas-pane {
+            align-items: center;
+            justify-content: center;
+            position: relative;
+        }
+        canvas {
+            background-color: #000000;
+            border: 1px solid #333;
+            border-radius: 4px;
+            box-shadow: 0 0 15px rgba(0,255,102,0.1);
+            width: 512px;
+            height: 512px;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+        }
+        #console-output {
+            height: 120px;
+            background-color: #050505;
+            border-top: 1px solid #333;
+            margin-top: 10px;
+            padding: 8px;
+            overflow-y: auto;
+            font-size: 0.85rem;
+            white-space: pre-wrap;
+            border-radius: 4px;
+        }
+        .error { color: #ff5555; }
+    </style>
+</head>
+<body>
+
+    <h1>rxi/fe Lisp VM & Canvas (128x128 @ Zoom 4)</h1>
+    
+    <div class="main-container">
+        <!-- Left Pane: Textarea & Console -->
+        <div class="pane" id="editor-pane">
+            <span class="pane-title">Source Code Editor</span>
+            <textarea id="code-input" spellcheck="false">(cls "#111122")
+(pset 64 64 "#ff5555")
+(pset 65 64 "yellow")
+(pset 64 65 "yellow")
+(pset 65 65 "#00ff66")
+(print "Pixels drawn successfully!")</textarea>
+            <div class="controls">
+                <button id="run-btn">Run Code</button>
+                <button id="clear-btn" style="background-color: #333; color: #fff;">Clear</button>
+            </div>
+            <span class="pane-title" style="margin-top: 10px;">Console Output</span>
+            <div id="console-output"></div>
+        </div>
+
+        <!-- Right Pane: Canvas -->
+        <div class="pane" id="canvas-pane">
+            <span class="pane-title">Canvas (128x128 px, Zoom 4)</span>
+            <canvas id="output-canvas" width="128" height="128"></canvas>
+        </div>
+    </div>
+
+    <script>
+        // --- FE VM CORE IMPLEMENTATION ---
+
+        const T_NIL = 0, T_SYM = 1, T_NUM = 256, T_STR = 3, T_PAIR = 4, T_FN = 5, T_MACRO = 6, T_PRIMITIVE = 7;
+
+        class Cell {
+            constructor(type = T_NIL, value = null) {
+                this.type = type; this.car = null; this.cdr = null; this.u = value; this.marked = false;
+            }
+        }
+
+        class FeVM {
+            constructor() {
+                this.heapSize = 1024;
+                this.heap = Array.from({length: this.heapSize}, () => new Cell());
+                this.freelist = null;
+                for (let i = this.heapSize - 1; i >= 0; i--) {
+                    this.heap[i].cdr = this.freelist;
+                    this.freelist = this.heap[i];
+                }
+                this.nil = this.allocCell(T_NIL, null);
+                this.t = this.mkSym("t");
+                this.env = this.allocPair(this.nil, this.nil);
+                this.initPrimitives();
+            }
+
+            allocCell(type, u) {
+                if (!this.freelist) { this.gc(); if (!this.freelist) throw new Error("Out of memory"); }
+                let cell = this.freelist;
+                this.freelist = cell.cdr;
+                cell.type = type; cell.u = u; cell.car = this.nil; cell.cdr = this.nil; cell.marked = false;
+                return cell;
+            }
+
+            allocPair(car, cdr) {
+                let cell = this.allocCell(T_PAIR, null);
+                cell.car = car; cell.cdr = cdr;
+                return cell;
+            }
+
+            mkNum(n) { return this.allocCell(T_NUM, n); }
+            mkStr(s) { return this.allocCell(T_STR, s); }
+            mkSym(name) { return this.allocCell(T_SYM, name); }
+
+            gc() {
+                let mark = (cell) => {
+                    if (!cell || cell === this.nil || cell.marked) return;
+                    cell.marked = true;
+                    mark(cell.car); mark(cell.cdr);
+                    if (cell.type === T_PAIR || cell.type === T_FN) mark(cell.u);
+                };
+                mark(this.env); mark(this.nil);
+                this.freelist = null;
+                for (let i = 0; i < this.heapSize; i++) {
+                    let cell = this.heap[i];
+                    if (cell.marked) { cell.marked = false; }
+                    else { cell.car = null; cell.cdr = this.freelist; cell.u = null; cell.type = T_NIL; this.freelist = cell; }
+                }
+            }
+
+            parse(str) {
+                let tokens = str.replace(/;/g, ' ;').replace(/\(/g, ' ( ').replace(/\)/g, ' ) ').trim().split(/\s+/);
+                let idx = 0;
+                let parseExpr = () => {
+                    if (idx >= tokens.length) return null;
+                    let tok = tokens[idx++];
+                    if (tok === ';') { while (idx < tokens.length && tokens[idx] !== '\n') idx++; return parseExpr(); }
+                    if (tok === '(') {
+                        let head = this.nil, tail = this.nil;
+                        while (idx < tokens.length && tokens[idx] !== ')') {
+                            let item = parseExpr();
+                            if (!item) break;
+                            let cell = this.allocPair(item, this.nil);
+                            if (head === this.nil) { head = tail = cell; } else { tail.cdr = cell; tail = cell; }
+                        }
+                        idx++;
+                        return head;
+                    } else if (tok === ')') { return null; }
+                    else if (tok.startsWith('"') && tok.endsWith('"')) { return this.mkStr(tok.slice(1, -1)); }
+                    else if (!isNaN(tok)) { return this.mkNum(Number(tok)); }
+                    else { return this.mkSym(tok); }
+                };
+                let head = this.nil, tail = this.nil;
+                while (idx < tokens.length) {
+                    let expr = parseExpr();
+                    if (expr) {
+                        let cell = this.allocPair(expr, this.nil);
+                        if (head === this.nil) { head = tail = cell; } else { tail.cdr = cell; tail = cell; }
+                    }
+                }
+                return head;
+            }
+
+            eval(ast, env) {
+                if (!ast || ast === this.nil) return this.nil;
+                if (ast.type === T_SYM) {
+                    let curr = env;
+                    while (curr && curr !== this.nil) {
+                        let pair = curr.car;
+                        if (pair && pair.car && pair.car.u === ast.u) return pair.cdr;
+                        curr = curr.cdr;
+                    }
+                    throw new Error(`Unbound symbol: ${ast.u}`);
+                }
+                if (ast.type !== T_PAIR) return ast;
+
+                let op = ast.car, args = ast.cdr;
+                if (op.type === T_SYM) {
+                    if (op.u === 'quote') return args.car;
+                    if (op.u === '=') {
+                        let sym = args.car, val = this.eval(args.cdr.car, env);
+                        env.car = this.allocPair(this.allocPair(sym, val), env.car);
+                        return val;
+                    }
+                    if (op.u === 'if') {
+                        return this.eval(args.car, env) !== this.nil ? this.eval(args.cdr.car, env) : this.eval(args.cdr.cdr.car, env);
+                    }
+                    if (op.u === 'fn') {
+                        let fnCell = this.allocCell(T_FN, env);
+                        fnCell.car = args.car; fnCell.cdr = args.cdr.car;
+                        return fnCell;
+                    }
+                }
+
+                let evaluatedOp = this.eval(op, env);
+                if (evaluatedOp.type === T_PRIMITIVE) return evaluatedOp.u(args, env);
+                if (evaluatedOp.type === T_FN) {
+                    let localEnv = this.allocPair(this.nil, evaluatedOp.u);
+                    let p = evaluatedOp.car, a = args;
+                    while (p !== this.nil && a !== this.nil) {
+                        let val = this.eval(a.car, env);
+                        localEnv.car = this.allocPair(this.allocPair(p.car, val), localEnv.car);
+                        p = p.cdr; a = a.cdr;
+                    }
+                    return this.eval(evaluatedOp.cdr, localEnv);
+                }
+                throw new Error(`Not a function`);
+            }
+
+            printCell(cell) {
+                if (!cell || cell === this.nil) return "nil";
+                if (cell.type === T_NUM) return cell.u.toString();
+                if (cell.type === T_STR) return `"${cell.u}"`;
+                if (cell.type === T_SYM) return cell.u;
+                if (cell.type === T_PAIR) {
+                    let res = [], curr = cell;
+                    while (curr !== this.nil && curr.type === T_PAIR) {
+                        res.push(this.printCell(curr.car));
+                        curr = curr.cdr;
+                    }
+                    if (curr !== this.nil) res.push(".", this.printCell(curr));
+                    return `(${res.join(" ")})`;
+                }
+                return "#<fn>";
+            }
+
+            initPrimitives() {
+                const addPrim = (name, fn) => {
+                    let prim = this.allocCell(T_PRIMITIVE, fn);
+                    this.env.car = this.allocPair(this.allocPair(this.mkSym(name), prim), this.env.car);
+                };
+
+                addPrim('+', (args, env) => this.mkNum(this.eval(args.car, env).u + this.eval(args.cdr.car, env).u));
+                addPrim('-', (args, env) => this.mkNum(this.eval(args.car, env).u - this.eval(args.cdr.car, env).u));
+                addPrim('*', (args, env) => this.mkNum(this.eval(args.car, env).u * this.eval(args.cdr.car, env).u));
+                addPrim('print', (args, env) => {
+                    let val = this.eval(args.car, env);
+                    logConsole(this.printCell(val));
+                    return val;
+                });
+
+                const getColorStr = (cell, env) => {
+                    let val = this.eval(cell, env);
+                    if (val.type === T_STR) return val.u;
+                    if (val.type === T_SYM) return val.u;
+                    return "#00ff66";
+                };
+
+                // Canvas Primitives (cls and pset only)
+                addPrim('cls', (args, env) => {
+                    let color = getColorStr(args.car, env);
+                    ctx.fillStyle = color;
+                    ctx.fillRect(0, 0, canvas.width, canvas.height);
+                    return this.nil;
+                });
+
+                addPrim('pset', (args, env) => {
+                    let x = this.eval(args.car, env).u;
+                    let y = this.eval(args.cdr.car, env).u;
+                    let color = getColorStr(args.cdr.cdr.car, env);
+                    ctx.fillStyle = color;
+                    ctx.fillRect(x, y, 1, 1);
+                    return this.nil;
+                });
+            }
+        }
+
+        // --- UI BINDINGS ---
+        const vm = new FeVM();
+        const canvas = document.getElementById('output-canvas');
+        const ctx = canvas.getContext('2d');
+        const consoleEl = document.getElementById('console-output');
+
+        ctx.fillStyle = "#000000";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        function logConsole(text, isError = false) {
+            consoleEl.innerHTML += `<span class="${isError ? 'error' : ''}">${text}</span>\n`;
+            consoleEl.scrollTop = consoleEl.scrollHeight;
+        }
+
+        document.getElementById('run-btn').addEventListener('click', () => {
+            consoleEl.innerHTML = '';
+            const code = document.getElementById('code-input').value;
+            try {
+                let astList = vm.parse(code);
+                let curr = astList;
+                while (curr !== vm.nil && curr.type === T_PAIR) {
+                    let res = vm.eval(curr.car, vm.env);
+                    logConsole(vm.printCell(res));
+                    curr = curr.cdr;
+                }
+            } catch (err) {
+                logConsole(`Error: ${err.message}`, true);
+            }
+        });
+
+        document.getElementById('clear-btn').addEventListener('click', () => {
+            document.getElementById('code-input').value = '';
+            consoleEl.innerHTML = '';
+        });
+    </script>
+</body>
+</html>

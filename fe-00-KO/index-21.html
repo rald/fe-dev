@@ -1,0 +1,1026 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Pantasya Fe IDE</title>
+    <style>
+        :root {
+            --bg: #0b0c10;
+            --panel: #1f2833;
+            --text: #c5c6c7;
+            --accent: #66fcf1;
+            --highlight: #45a29e;
+            --danger: #ef7d57;
+        }
+        body {
+            background: var(--bg);
+            color: var(--text);
+            font-family: 'Courier New', Courier, monospace;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            margin: 0;
+            min-height: 100vh;
+            padding: 10px;
+            box-sizing: border-box;
+        }
+        .container {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 15px;
+            max-width: 900px;
+            width: 100%;
+            background: var(--panel);
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            box-sizing: border-box;
+        }
+        .header {
+            width: 100%;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 2px solid var(--highlight);
+            padding-bottom: 8px;
+            margin-bottom: 5px;
+        }
+        .header h1 {
+            margin: 0;
+            font-size: 18px;
+            color: var(--accent);
+            letter-spacing: 1px;
+        }
+        .header span {
+            font-size: 12px;
+            color: var(--text);
+            opacity: 0.7;
+        }
+        .editor-pane, .viewport-pane {
+            display: flex;
+            flex-direction: column;
+            flex: 1 1 350px;
+        }
+        .viewport-pane {
+            align-items: center;
+        }
+        textarea {
+            background: #0b0c10;
+            color: var(--accent);
+            border: 2px solid var(--highlight);
+            border-radius: 4px;
+            padding: 10px;
+            font-family: monospace;
+            font-size: 13px;
+            resize: vertical;
+            min-height: 200px;
+            flex-grow: 1;
+            outline: none;
+            box-sizing: border-box;
+        }
+        canvas {
+            width: 100%;
+            max-width: 512px;
+            height: auto;
+            aspect-ratio: 1 / 1;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+            border: 4px solid var(--highlight);
+            background: #1a1c2c;
+            box-shadow: 0 0 15px rgba(102, 252, 241, 0.2);
+            box-sizing: border-box;
+            cursor: pointer;
+            outline: none;
+        }
+        canvas.captured {
+            border-color: var(--accent);
+            box-shadow: 0 0 20px rgba(102, 252, 241, 0.6);
+            cursor: none;
+        }
+        .canvas-status {
+            margin-top: 8px;
+            background: #0b0c10;
+            color: var(--text);
+            padding: 6px 10px;
+            font-size: 12px;
+            border-radius: 4px;
+            border: 1px solid var(--highlight);
+            text-align: center;
+            width: 100%;
+            max-width: 512px;
+            box-sizing: border-box;
+        }
+        .canvas-status.error {
+            background: #2a0c0c;
+            color: var(--danger);
+            border-color: var(--danger);
+        }
+        .toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-top: 10px;
+        }
+        button, label.btn {
+            background: var(--highlight);
+            color: var(--bg);
+            border: none;
+            padding: 8px 14px;
+            font-family: monospace;
+            font-weight: bold;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: 0.2s;
+            text-align: center;
+            flex: 1;
+        }
+        button:hover, label.btn:hover {
+            background: var(--accent);
+        }
+        button.running {
+            background: var(--danger);
+            color: #fff;
+        }
+        button.running:hover {
+            background: #ff5533;
+        }
+        input[type="file"] { display: none; }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <div class="header">
+            <h1>Pantasya Fe IDE</h1>
+            <span>v2.30 (Delta Time Arkanoid)</span>
+        </div>
+
+        <div class="editor-pane">
+            <textarea id="code-input" spellcheck="false">
+
+
+#!/usr/env/pantasya-fe
+
+#| 
+  Arkanoid Clone for Pantasya Fe (Delta Time Enabled)
+  ---------------------------------------------------
+  - Paddle Hit: +0
+  - Block Hit:  +5
+  - Win Round:  +10
+|#
+
+(fn setup ()
+  (srand 42)
+  (print "Initializing Pantasya Fe Arkanoid with Delta Time...")
+  (= screen-w 128)
+  (= screen-h 128)
+  
+  ;; Paddle specs
+  (= px 48)
+  (= py 118)
+  (= pw 28)
+  (= ph 4)
+  
+  ;; Ball specs (Floating-point position for smooth sub-pixel motion)
+  (= bx (+ px 14))
+  (= by (- py 2))
+  (= bdx 0)
+  (= bdy 0)
+  
+  ;; Base speeds scaled for delta time (approx 120 pixels/sec)
+  (= ball-speed 120)
+  
+  ;; Initialize Dynamic Lists for Bricks (12 Bricks: 1 = Alive, 0 = Destroyed)
+  (= bricks (list 1 1 1 1   1 1 1 1   1 1 1 1))
+  
+  ;; Initialize Dynamic List for Brick Colors
+  (= colors (list 
+    (+ 3 (rand 8)) (+ 3 (rand 8)) (+ 3 (rand 8)) (+ 3 (rand 8))
+    (+ 3 (rand 8)) (+ 3 (rand 8)) (+ 3 (rand 8)) (+ 3 (rand 8))
+    (+ 3 (rand 8)) (+ 3 (rand 8)) (+ 3 (rand 8)) (+ 3 (rand 8))
+  ))
+  
+  (= started 0)
+  (= over 0)
+  (= score 0))
+
+(fn update (dt)
+  ;; 1. Game Over Restart Check
+  (if (= over 1)
+    (if (mouse-btn 0)
+      (block
+        (print "Restarting game...")
+        (= over 0)
+        (= started 0)
+        (= px 48)
+        (= bx (+ px 14))
+        (= by (- py 2))
+        (= bdx 0)
+        (= bdy 0)
+        (= score 0)
+        ;; Reset all bricks back to 1 using a quick loop
+        (= i 0)
+        (while (< i (len bricks))
+          (block
+            (set bricks i 1)
+            (= i (+ i 1))
+          )
+        )
+      )
+    )
+    else 
+    (block
+      ;; 2. Paddle Tracking Mouse with Boundary Clamp
+      (= px (- mouse-x 14))
+      (if (< px 2) (= px 2))
+      (if (> px 98) (= px 98))
+    )
+  )
+
+  ;; 3. Pre-launch State: Keep ball locked to paddle
+  (if (= over 0)
+    (if (= started 0)
+      (block
+        (= bx (+ px 14))
+        (= by (- py 2))
+        (if (mouse-btn 0)
+          (block
+            (print "Ball launched!")
+            (= started 1)
+            (= bdx 0.707)  ;; Normalized diagonal X direction (~45 degrees)
+            (= bdy -0.707) ;; Normalized diagonal Y direction
+          )
+        )
+      )
+    )
+  )
+
+  ;; 4. Active Game Physics Loop using Delta Time
+  (if (= over 0)
+    (if (= started 1)
+      (block
+        ;; Move ball proportional to elapsed time (Pixels/Sec * DeltaTime)
+        (= bx (+ bx (* bdx (* ball-speed dt))))
+        (= by (+ by (* bdy (* ball-speed dt))))
+
+        ;; Wall Bounces
+        (if (< bx 3) (block (= bdx 0.707) (= bx 3.1)))
+        (if (> bx 125) (block (= bdx -0.707) (= bx 124.9)))
+        (if (< by 3) (block (= bdy 0.707) (= by 3.1)))
+        (if (> by 126) (block (print "Game Over!") (= over 1)))
+
+        ;; Paddle Collision Check
+        (if (>= by 116)
+          (if (<= by 118)
+            (if (> bdy 0)
+              (if (>= bx px)
+                (if (<= bx (+ px 28))
+                  (block (= bdy -0.707) (= by 115.9)))))))
+
+        ;; Brick Collisions via Zone Snapping & Array Lookups
+        (if (< bdy 0)
+          (block
+            ;; --- ROW 3 ZONE (Indices 8, 9, 10, 11 - Y: 32 to 38) ---
+            (if (<= by 38)
+              (if (>= by 32)
+                (block
+                  (if (and (= (get bricks 8) 1) (>= bx 4) (<= bx 33)) (block (= bdy 0.707) (= by 39.1) (set bricks 8 0) (= score (+ score 5)))
+                  (if (and (= (get bricks 9) 1) (>= bx 35) (<= bx 64)) (block (= bdy 0.707) (= by 39.1) (set bricks 9 0) (= score (+ score 5)))
+                  (if (and (= (get bricks 10) 1) (>= bx 66) (<= bx 95)) (block (= bdy 0.707) (= by 39.1) (set bricks 10 0) (= score (+ score 5)))
+                  (if (and (= (get bricks 11) 1) (>= bx 97) (<= bx 123)) (block (= bdy 0.707) (= by 39.1) (set bricks 11 0) (= score (+ score 5)))))))
+                )
+              )
+            )
+
+            ;; --- ROW 2 ZONE (Indices 4, 5, 6, 7 - Y: 24 to 30) ---
+            (if (<= by 30)
+              (if (>= by 24)
+                (block
+                  (if (and (= (get bricks 4) 1) (>= bx 4) (<= bx 33)) (block (= bdy 0.707) (= by 31.1) (set bricks 4 0) (= score (+ score 5)))
+                  (if (and (= (get bricks 5) 1) (>= bx 35) (<= bx 64)) (block (= bdy 0.707) (= by 31.1) (set bricks 5 0) (= score (+ score 5)))
+                  (if (and (= (get bricks 6) 1) (>= bx 66) (<= bx 95)) (block (= bdy 0.707) (= by 31.1) (set bricks 6 0) (= score (+ score 5)))
+                  (if (and (= (get bricks 7) 1) (>= bx 97) (<= bx 123)) (block (= bdy 0.707) (= by 31.1) (set bricks 7 0) (= score (+ score 5)))))))
+                )
+              )
+            )
+
+            ;; --- ROW 1 ZONE (Indices 0, 1, 2, 3 - Y: 16 to 22) ---
+            (if (<= by 22)
+              (if (>= by 16)
+                (block
+                  (if (and (= (get bricks 0) 1) (>= bx 4) (<= bx 33)) (block (= bdy 0.707) (= by 23.1) (set bricks 0 0) (= score (+ score 5)))
+                  (if (and (= (get bricks 1) 1) (>= bx 35) (<= bx 64)) (block (= bdy 0.707) (= by 23.1) (set bricks 1 0) (= score (+ score 5)))
+                  (if (and (= (get bricks 2) 1) (>= bx 66) (<= bx 95)) (block (= bdy 0.707) (= by 23.1) (set bricks 2 0) (= score (+ score 5)))
+                  (if (and (= (get bricks 3) 1) (>= bx 97) (<= bx 123)) (block (= bdy 0.707) (= by 23.1) (set bricks 3 0) (= score (+ score 5)))))))
+                )
+              )
+            )
+          )
+        )
+
+        ;; Check if all bricks are cleared using a summation loop
+        (= total-alive 0)
+        (= i 0)
+        (while (< i (len bricks))
+          (block
+            (= total-alive (+ total-alive (get bricks i)))
+            (= i (+ i 1))
+          )
+        )
+
+        ;; Auto-Reset Board on Full Clear (+10 Bonus)
+        (if (= total-alive 0)
+          (block
+            (print "Round Cleared! Bonus +10")
+            (= i 0)
+            (while (< i (len bricks))
+              (block
+                (set bricks i 1)
+                (= i (+ i 1))
+              )
+            )
+            (= started 0)
+            (= bx (+ px 14))
+            (= by (- py 2))
+            (= bdx 0)
+            (= bdy 0)
+            (= score (+ score 10))
+          )
+        )
+      )
+    )
+  )
+)
+
+(fn draw ()
+  (cls 0)
+  (rect 0 0 128 128 8)
+
+  ;; Paddle & Ball Rendering
+  (frect px py pw ph 11)
+  (fcirc bx by 2 12)
+
+  ;; Bricks Row 1 (Indices 0-3)
+  (if (= (get bricks 0) 1) (frect 4  16 30 6 (get colors 0)))
+  (if (= (get bricks 1) 1) (frect 35 16 30 6 (get colors 1)))
+  (if (= (get bricks 2) 1) (frect 66 16 30 6 (get colors 2)))
+  (if (= (get bricks 3) 1) (frect 97 16 27 6 (get colors 3)))
+
+  ;; Bricks Row 2 (Indices 4-7)
+  (if (= (get bricks 4) 1) (frect 4  24 30 6 (get colors 4)))
+  (if (= (get bricks 5) 1) (frect 35 24 30 6 (get colors 5)))
+  (if (= (get bricks 6) 1) (frect 66 24 30 6 (get colors 6)))
+  (if (= (get bricks 7) 1) (frect 97 24 27 6 (get colors 7)))
+
+  ;; Bricks Row 3 (Indices 8-11)
+  (if (= (get bricks 8) 1)  (frect 4  32 30 6 (get colors 8)))
+  (if (= (get bricks 9) 1)  (frect 35 32 30 6 (get colors 9)))
+  (if (= (get bricks 10) 1) (frect 66 32 30 6 (get colors 10)))
+  (if (= (get bricks 11) 1) (frect 97 32 27 6 (get colors 11)))
+)            
+
+
+
+            </textarea>
+            <div class="toolbar">
+                <button id="run-stop-btn">RUN</button>
+                <button id="download-btn">SAVE</button>
+                <label for="upload-file" class="btn">LOAD</label>
+                <input type="file" id="upload-file" accept=".lsp,.txt,.fe">
+            </div>
+        </div>
+
+        <div class="viewport-pane">
+            <canvas id="screen" width="128" height="128" tabindex="0"></canvas>
+            <div id="status-overlay" class="canvas-status">Click canvas to focus & capture inputs</div>
+        </div>
+    </div>
+
+    <script>
+        const SWEETIE_16 = [
+            0x1a1c2c, 0x5d275d, 0xb13e53, 0xef7d57,
+            0xffcd75, 0xa7f070, 0x38b764, 0x257179,
+            0x29366f, 0x3b5dc9, 0x41a6f6, 0x73eff7,
+            0xf4f4f4, 0x94b0c2, 0x566c86, 0x333c57
+        ];
+        const FB_W = 128, FB_H = 128;
+        const framebuffer = new Uint8Array(FB_W * FB_H);
+
+        const canvas = document.getElementById('screen');
+        const statusOverlay = document.getElementById('status-overlay');
+        const codeInput = document.getElementById('code-input');
+        const ctx = canvas.getContext('2d');
+        const imgData = ctx.createImageData(FB_W, FB_H);
+        const buf32 = new Uint32Array(imgData.data.buffer);
+        const pal32 = SWEETIE_16.map(hex => 0xFF000000 | ((hex & 0xFF) << 16) | (hex & 0xFF00) | ((hex & 0xFF0000) >> 16));
+
+        let isRunning = false;
+        let animationFrameId = null;
+        let frameCount = 0;
+        let lastFrameTimestamp = 0;
+
+        let activeKeys = {};
+        let activeMouseButtons = {};
+        let stateMouseX = 64;
+        let stateMouseY = 64;
+        let isCaptured = false;
+        let vmVariables = {};
+        let functions = {};
+        let functionArgs = {};
+        let prngSeed = 12345;
+
+        const runStopBtn = document.getElementById('run-stop-btn');
+
+        codeInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Tab') {
+                e.preventDefault();
+                const start = codeInput.selectionStart;
+                const end = codeInput.selectionEnd;
+                codeInput.value = codeInput.value.substring(0, start) + '  ' + codeInput.value.substring(end);
+                codeInput.selectionStart = codeInput.selectionEnd = start + 2;
+            }
+        });
+
+        canvas.addEventListener('click', async () => {
+            canvas.focus();
+            try {
+                if (!document.pointerLockElement) {
+                    await canvas.requestPointerLock();
+                }
+            } catch (err) {
+                console.warn("[Pantasya Fe IDE] Pointer lock rejected:", err);
+            }
+        });
+
+        document.addEventListener('pointerlockchange', () => {
+            if (document.pointerLockElement === canvas) {
+                isCaptured = true;
+                canvas.classList.add('captured');
+                statusOverlay.className = "canvas-status";
+                statusOverlay.textContent = "Captured (Press ESC to release)";
+                statusOverlay.style.color = "var(--accent)";
+            } else {
+                if (isRunning) releaseCapture();
+            }
+        });
+
+        function releaseCapture() {
+            if (document.pointerLockElement === canvas) {
+                document.exitPointerLock();
+            }
+            isCaptured = false;
+            activeKeys = {};
+            activeMouseButtons = {};
+            canvas.classList.remove('captured');
+            if (!statusOverlay.classList.contains('error')) {
+                statusOverlay.textContent = "Click canvas to focus & capture inputs";
+                statusOverlay.style.color = "var(--text)";
+            }
+        }
+
+        document.addEventListener('mousemove', (e) => {
+            if (!isCaptured) return;
+            stateMouseX += e.movementX;
+            stateMouseY += e.movementY;
+            stateMouseX = Math.max(0, Math.min(FB_W - 1, stateMouseX));
+            stateMouseY = Math.max(0, Math.min(FB_H - 1, stateMouseY));
+        });
+
+        canvas.addEventListener('mousedown', (e) => {
+            if (!isCaptured) return;
+            activeMouseButtons[e.button] = true;
+        });
+
+        canvas.addEventListener('mouseup', (e) => {
+            if (!isCaptured) return;
+            activeMouseButtons[e.button] = false;
+        });
+
+        window.addEventListener('keydown', (e) => {
+            if (!isCaptured) return;
+            activeKeys[e.key] = true;
+        });
+
+        window.addEventListener('keyup', (e) => {
+            if (!isCaptured) return;
+            activeKeys[e.key] = false;
+        });
+
+        function pset(x, y, c) {
+            x = Math.floor(x);
+            y = Math.floor(y);
+            if (x < 0 || x >= FB_W || y < 0 || y >= FB_H) return false;
+            framebuffer[y * FB_W + x] = c & 15;
+            return true;
+        }
+
+        function pget(x, y) {
+            x = Math.floor(x);
+            y = Math.floor(y);
+            if (x < 0 || x >= FB_W || y < 0 || y >= FB_H) return false;
+            return framebuffer[y * FB_W + x];
+        }
+
+        function drawLine(x0, y0, x1, y1, c) {
+            x0 = Math.floor(x0); y0 = Math.floor(y0);
+            x1 = Math.floor(x1); y1 = Math.floor(y1);
+            const dx = Math.abs(x1 - x0);
+            const dy = Math.abs(y1 - y0);
+            const sx = (x0 < x1) ? 1 : -1;
+            const sy = (y0 < y1) ? 1 : -1;
+            let err = dx - dy;
+
+            while (true) {
+                pset(x0, y0, c);
+                if (x0 === x1 && y0 === y1) break;
+                const e2 = 2 * err;
+                if (e2 > -dy) { err -= dy; x0 += sx; }
+                if (e2 < dx) { err += dx; y0 += sy; }
+            }
+        }
+
+        function drawRect(x, y, w, h, c) {
+            x = Math.floor(x); y = Math.floor(y);
+            w = Math.floor(w); h = Math.floor(h);
+            drawLine(x, y, x + w, y, c);
+            drawLine(x + w, y, x + w, y + h, c);
+            drawLine(x + w, y + h, x, y + h, c);
+            drawLine(x, y + h, x, y, c);
+        }
+
+        function fillRect(x, y, w, h, c) {
+            x = Math.floor(x); y = Math.floor(y);
+            w = Math.floor(w); h = Math.floor(h);
+            for (let py = y; py < y + h; py++) {
+                for (let px = x; px < x + w; px++) {
+                    pset(px, py, c);
+                }
+            }
+        }
+
+        function drawCirc(xc, yc, r, c) {
+            xc = Math.floor(xc); yc = Math.floor(yc); r = Math.floor(r);
+            let x = 0;
+            let y = r;
+            let d = 3 - 2 * r;
+            let drawSymmetric = (px, py, col) => {
+                pset(xc + px, yc + py, col); pset(xc - px, yc + py, col);
+                pset(xc + px, yc - py, col); pset(xc - px, yc - py, col);
+                pset(xc + py, yc + px, col); pset(xc - py, yc + px, col);
+                pset(xc + py, yc - px, col); pset(xc - py, yc - px, col);
+            };
+            drawSymmetric(x, y, c);
+            while (y >= x) {
+                x++;
+                if (d > 0) {
+                    y--;
+                    d = d + 4 * (x - y) + 10;
+                } else {
+                    d = d + 4 * x + 6;
+                }
+                drawSymmetric(x, y, c);
+            }
+        }
+
+        function fillCirc(xc, yc, r, c) {
+            xc = Math.floor(xc); yc = Math.floor(yc); r = Math.floor(r);
+            for (let dy = -r; dy <= r; dy++) {
+                for (let dx = -r; dx <= r; dx++) {
+                    if (dx * dx + dy * dy <= r * r) {
+                        pset(xc + dx, yc + dy, c);
+                    }
+                }
+            }
+        }
+
+        function clearScreen(c = 0) {
+            framebuffer.fill(c & 15);
+        }
+
+        function parseCodeBlocks(source) {
+            functions = {};
+            functionArgs = {};
+            vmVariables = {};
+            let cleanSource = source.replace(/#\|[\s\S]*?\|#/g, '');
+            const cleanLines = cleanSource.split('\n').map(l => {
+                const trimmed = l.trim();
+                if (trimmed.startsWith('#!')) return '';
+                const idx = l.indexOf(';;');
+                return idx !== -1 ? l.substring(0, idx) : l;
+            }).join('\n');
+
+            const regex = /\(fn\s+([^\s]+)\s*\(([^)]*)\)\s*([\s\S]*?)\)(?=\s*\(fn|\s*$)/g;
+            let match;
+            while ((match = regex.exec(cleanLines)) !== null) {
+                const name = match[1];
+                const argsStr = match[2].trim();
+                const bodyStr = match[3];
+                functions[name] = parseStatements(bodyStr);
+                functionArgs[name] = argsStr ? argsStr.split(/\s+/) : [];
+            }
+        }
+
+        function parseStatements(str) {
+            const statements = [];
+            let current = "";
+            let depth = 0;
+            for (let i = 0; i < str.length; i++) {
+                let char = str[i];
+                if (char === '(') depth++;
+                if (char === ')') depth--;
+                current += char;
+                if (depth === 0 && current.trim().length > 0) {
+                    statements.push(current.trim());
+                    current = "";
+                }
+            }
+            return statements;
+        }
+
+        function executeStatements(statements, context) {
+            for (let stmt of statements) {
+                evaluateStatement(stmt, context);
+            }
+        }
+
+        function evaluateStatement(stmt, context) {
+            stmt = stmt.trim();
+            if (!stmt.startsWith("(") || !stmt.endsWith(")")) return;
+
+            const inner = stmt.substring(1, stmt.length - 1).trim();
+            const parts = parseTokens(inner);
+            if (parts.length === 0) return;
+
+            const op = parts[0];
+
+            if (op === "=") {
+                const varName = parts[1];
+                const expr = parts.slice(2).join(" ");
+                vmVariables[varName] = evaluateExpression(expr, context);
+            } else if (op === "srand") {
+                const val = evaluateExpression(parts.slice(1).join(" "), context);
+                prngSeed = Math.floor(val);
+            } else if (op === "print") {
+                const args = parts.slice(1).map(arg => evaluateExpression(arg, context));
+                console.log(...args);
+            } else if (op === "if") {
+                let elseIndex = parts.indexOf("else");
+                let elseifIndex = parts.indexOf("elseif");
+
+                if (elseifIndex !== -1) {
+                    const condition = evaluateExpression(parts[1], context);
+                    if (condition) {
+                        const thenStmt = parts.slice(2, elseifIndex).join(" ");
+                        evaluateStatement(thenStmt, context);
+                    } else {
+                        const restParts = parts.slice(elseifIndex + 1);
+                        const remainingStmt = "(if " + restParts.join(" ") + ")";
+                        evaluateStatement(remainingStmt, context);
+                    }
+                } else if (elseIndex !== -1) {
+                    const condition = evaluateExpression(parts[1], context);
+                    if (condition) {
+                        const thenStmt = parts.slice(2, elseIndex).join(" ");
+                        evaluateStatement(thenStmt, context);
+                    } else {
+                        const elseStmt = parts.slice(elseIndex + 1).join(" ");
+                        evaluateStatement(elseStmt, context);
+                    }
+                } else {
+                    const condition = evaluateExpression(parts[1], context);
+                    if (condition) {
+                        const thenStmt = parts.slice(2).join(" ");
+                        evaluateStatement(thenStmt, context);
+                    }
+                }
+            } else if (op === "block") {
+                for (let i = 1; i < parts.length; i++) {
+                    evaluateStatement(parts[i], context);
+                }
+            } else if (op === "while") {
+                const condExpr = parts[1];
+                const bodyStmts = parts.slice(2);
+                let iterations = 0;
+                while (evaluateExpression(condExpr, context)) {
+                    for (let stmt of bodyStmts) {
+                        evaluateStatement(stmt, context);
+                    }
+                    iterations++;
+                    if (iterations > 10000) {
+                        console.warn("[Pantasya Fe VM] Infinite loop guard triggered.");
+                        break;
+                    }
+                }
+            } else if (op === "pset") {
+                const args = parts.slice(1).map(arg => evaluateExpression(arg, context));
+                if (args.length >= 3) pset(args[0], args[1], args[2]);
+            } else if (op === "line") {
+                const args = parts.slice(1).map(arg => evaluateExpression(arg, context));
+                if (args.length >= 5) drawLine(args[0], args[1], args[2], args[3], args[4]);
+            } else if (op === "rect") {
+                const args = parts.slice(1).map(arg => evaluateExpression(arg, context));
+                if (args.length >= 5) drawRect(args[0], args[1], args[2], args[3], args[4]);
+            } else if (op === "frect") {
+                const args = parts.slice(1).map(arg => evaluateExpression(arg, context));
+                if (args.length >= 5) fillRect(args[0], args[1], args[2], args[3], args[4]);
+            } else if (op === "circ") {
+                const args = parts.slice(1).map(arg => evaluateExpression(arg, context));
+                if (args.length >= 4) drawCirc(args[0], args[1], args[2], args[3]);
+            } else if (op === "fcirc") {
+                const args = parts.slice(1).map(arg => evaluateExpression(arg, context));
+                if (args.length >= 4) fillCirc(args[0], args[1], args[2], args[3]);
+            } else if (op === "cls") {
+                const args = parts.slice(1).map(arg => evaluateExpression(arg, context));
+                const color = args.length > 0 ? args[0] : 0;
+                clearScreen(color);
+            }
+        }
+
+        function evaluateExpression(expr, context) {
+            expr = expr.trim();
+            if (!isNaN(expr)) return parseFloat(expr);
+            if (context && context[expr] !== undefined) return context[expr];
+            if (vmVariables[expr] !== undefined) return vmVariables[expr];
+            if (expr === "time") return performance.now();
+            if (expr === "mouse-x") return stateMouseX;
+            if (expr === "mouse-y") return stateMouseY;
+            if (expr === "true" || expr === "t") return true;
+            if (expr === "false" || expr === "nil") return false;
+            if (expr.startsWith('"') && expr.endsWith('"')) return expr.slice(1, -1);
+
+            if (expr.startsWith("(") && expr.endsWith(")")) {
+                const inner = expr.substring(1, expr.length - 1).trim();
+                const parts = parseTokens(inner);
+                const op = parts[0];
+                const args = parts.slice(1).map(arg => evaluateExpression(arg, context));
+
+                if (op === "key") {
+                    const targetKey = args[0];
+                    return isCaptured ? !!activeKeys[targetKey] : false;
+                }
+                if (op === "mouse-btn") {
+                    const btnCode = args.length > 0 ? args[0] : 0;
+                    return isCaptured ? !!activeMouseButtons[btnCode] : false;
+                }
+                if (op === "rand") {
+                    prngSeed = (prngSeed * 1103515245 + 12345) % 2147483647;
+                    const max = args.length > 0 ? args[0] : 1;
+                    return Math.floor(prngSeed) % max;
+                }
+                if (op === "pget") {
+                    if (args.length >= 2) return pget(args[0], args[1]);
+                    return false;
+                }
+                if (op === "pset") {
+                    if (args.length >= 3) return pset(args[0], args[1], args[2]);
+                    return false;
+                }
+
+                // Dynamic List & Array Operations
+                if (op === "list") return args;
+                if (op === "len") {
+                    return Array.isArray(args[0]) ? args[0].length : 0;
+                }
+                if (op === "get") {
+                    return (Array.isArray(args[0]) && args[0][args[1]] !== undefined) ? args[0][args[1]] : 0;
+                }
+                if (op === "set") {
+                    if (Array.isArray(args[0])) {
+                        args[0][args[1]] = args[2];
+                        return args[2];
+                    }
+                    return false;
+                }
+                if (op === "push") {
+                    if (Array.isArray(args[0])) {
+                        args[0].push(args[1]);
+                        return args[1];
+                    }
+                    return false;
+                }
+                if (op === "pop") {
+                    if (Array.isArray(args[0])) {
+                        return args[0].pop();
+                    }
+                    return false;
+                }
+                if (op === "push-at") {
+                    if (Array.isArray(args[0])) {
+                        const index = args[1];
+                        const val = args[2];
+                        args[0].splice(index, 0, val);
+                        return val;
+                    }
+                    return false;
+                }
+                if (op === "pop-at") {
+                    if (Array.isArray(args[0])) {
+                        const index = args[1];
+                        if (index >= 0 && index < args[0].length) {
+                            const removed = args[0].splice(index, 1);
+                            return removed[0];
+                        }
+                    }
+                    return false;
+                }
+
+                // Logical Operators
+                if (op === "and") {
+                    for (let i = 0; i < args.length; i++) {
+                        if (!args[i]) return false;
+                    }
+                    return true;
+                }
+                if (op === "or") {
+                    for (let i = 0; i < args.length; i++) {
+                        if (args[i]) return true;
+                    }
+                    return false;
+                }
+                if (op === "not") {
+                    return !args[0];
+                }
+
+                // Standard Arithmetic & Math Helpers
+                if (op === "+") return args.reduce((a, b) => a + b, 0);
+                if (op === "-") return args.reduce((a, b) => a - b);
+                if (op === "*") return args.reduce((a, b) => a * b, 1);
+                if (op === "/") return args[0] / args[1];
+                if (op === "mod") return args[0] % args[1];
+                if (op === "floor") return Math.floor(args[0]);
+                if (op === "ceil") return Math.ceil(args[0]);
+                if (op === "round") return Math.round(args[0]);
+                if (op === "abs") return Math.abs(args[0]);
+                if (op === "sgn") return args[0] < 0 ? -1 : (args[0] > 0 ? 1 : 0);
+
+                // Comparisons
+                if (op === "=") {
+                    for (let i = 0; i < args.length - 1; i++) {
+                        if (String(args[i]) !== String(args[i+1])) return false;
+                    }
+                    return true;
+                }
+                if (op === "/=") {
+                    for (let i = 0; i < args.length - 1; i++) {
+                        if (String(args[i]) === String(args[i+1])) return false;
+                    }
+                    return true;
+                }
+                if (op === "eq?") {
+                    for (let i = 0; i < args.length - 1; i++) {
+                        if (args[i] !== args[i+1]) return false;
+                    }
+                    return true;
+                }
+                if (op === "<") {
+                    for (let i = 0; i < args.length - 1; i++) {
+                        if (!(args[i] < args[i+1])) return false;
+                    }
+                    return true;
+                }
+                if (op === ">") {
+                    for (let i = 0; i < args.length - 1; i++) {
+                        if (!(args[i] > args[i+1])) return false;
+                    }
+                    return true;
+                }
+                if (op === "<=") {
+                    for (let i = 0; i < args.length - 1; i++) {
+                        if (!(args[i] <= args[i+1])) return false;
+                    }
+                    return true;
+                }
+                if (op === ">=") {
+                    for (let i = 0; i < args.length - 1; i++) {
+                        if (!(args[i] >= args[i+1])) return false;
+                    }
+                    return true;
+                }
+            }
+            return 0;
+        }
+
+        function parseTokens(str) {
+            const tokens = [];
+            let current = "";
+            let depth = 0;
+            let inString = false;
+
+            for (let i = 0; i < str.length; i++) {
+                let char = str[i];
+                if (char === '"') inString = !inString;
+                if (!inString) {
+                    if (char === '(') depth++;
+                    if (char === ')') depth--;
+                }
+                if (char === ' ' && depth === 0 && !inString) {
+                    if (current.trim().length > 0) tokens.push(current.trim());
+                    current = "";
+                } else {
+                    current += char;
+                }
+            }
+            if (current.trim().length > 0) tokens.push(current.trim());
+            return tokens;
+        }
+
+        function runLoop(timestamp) {
+            if (!isRunning) return;
+
+            let dt = (timestamp - lastFrameTimestamp) / 1000.0;
+            if (dt > 0.1) dt = 0.016;
+            lastFrameTimestamp = timestamp;
+            frameCount++;
+
+            try {
+                vmVariables['time'] = performance.now();
+                vmVariables['mouse-x'] = stateMouseX;
+                vmVariables['mouse-y'] = stateMouseY;
+                vmVariables['frame'] = frameCount;
+
+                if (functions['update']) {
+                    const updateArgs = functionArgs['update'] || [];
+                    let frameContext = {};
+                    if (updateArgs.length > 0 && updateArgs[0] === 'dt') {
+                        frameContext['dt'] = dt;
+                    }
+                    executeStatements(functions['update'], frameContext);
+                }
+
+                if (functions['draw']) {
+                    executeStatements(functions['draw'], {});
+                }
+            } catch (err) {
+                console.error(`[Pantasya Fe IDE] Error: ${err.message}`);
+                stopExecution();
+                statusOverlay.className = "canvas-status error";
+                statusOverlay.textContent = `Runtime Error: ${err.message}`;
+                return;
+            }
+
+            for (let i = 0; i < framebuffer.length; i++) {
+                buf32[i] = pal32[framebuffer[i]];
+            }
+            ctx.putImageData(imgData, 0, 0);
+
+            animationFrameId = requestAnimationFrame(runLoop);
+        }
+
+        function rebootVMAndRun() {
+            stopExecution();
+            clearScreen(0);
+            frameCount = 0;
+            
+            statusOverlay.className = "canvas-status";
+            statusOverlay.textContent = "Click canvas to focus & capture inputs";
+            statusOverlay.style.color = "var(--text)";
+
+            const userCode = document.getElementById('code-input').value;
+            parseCodeBlocks(userCode);
+
+            vmVariables['time'] = performance.now();
+            vmVariables['mouse-x'] = stateMouseX;
+            vmVariables['mouse-y'] = stateMouseY;
+            vmVariables['frame'] = 0;
+
+            if (functions['setup']) {
+                executeStatements(functions['setup'], {});
+            }
+
+            isRunning = true;
+            lastFrameTimestamp = performance.now();
+            runStopBtn.textContent = "STOP";
+            runStopBtn.classList.add("running");
+            console.log("[Pantasya Fe IDE] VM Rebooted cleanly.");
+            animationFrameId = requestAnimationFrame(runLoop);
+        }
+
+        function stopExecution() {
+            if (!isRunning) return;
+            isRunning = false;
+            releaseCapture();
+            if (animationFrameId) cancelAnimationFrame(animationFrameId);
+            runStopBtn.textContent = "RUN";
+            runStopBtn.classList.remove("running");
+            console.log("[Pantasya Fe IDE] Execution stopped.");
+        }
+
+        runStopBtn.addEventListener('click', () => {
+            if (isRunning) stopExecution();
+            else rebootVMAndRun();
+        });
+
+        document.getElementById('download-btn').addEventListener('click', () => {
+            const code = document.getElementById('code-input').value;
+            const blob = new Blob([code], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'script.fe';
+            a.click();
+            URL.revokeObjectURL(url);
+        });
+
+    </script>
+</body>
+</html>

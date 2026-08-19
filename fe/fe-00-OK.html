@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Project FE - Minimal LISP VM</title>
+    <style>
+        :root {
+            --bg-color: #121214;
+            --panel-bg: #1e1e24;
+            --accent: #7c3aed;
+            --accent-hover: #6d28d9;
+            --text: #f3f4f6;
+            --text-dim: #9ca3af;
+            --border: #374151;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text);
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        header {
+            background-color: var(--panel-bg);
+            border-bottom: 1px solid var(--border);
+            padding: 0.75rem 1.5rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        header h1 {
+            font-size: 1.25rem;
+            font-weight: 600;
+            letter-spacing: 0.05em;
+            color: #a78bfa;
+        }
+
+        .main-container {
+            display: flex;
+            flex: 1;
+            gap: 1rem;
+            padding: 1rem;
+            overflow: hidden;
+        }
+
+        .panel {
+            background-color: var(--panel-bg);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .left-panel {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .right-panel {
+            width: 560px;
+            padding: 1.5rem;
+            align-items: center;
+            justify-content: flex-start;
+        }
+
+        .toolbar {
+            padding: 0.75rem 1rem;
+            background-color: rgba(0, 0, 0, 0.2);
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            gap: 0.5rem;
+        }
+
+        button {
+            background-color: var(--accent);
+            color: white;
+            border: none;
+            padding: 0.5rem 1rem;
+            font-weight: 500;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+
+        button:hover {
+            background-color: var(--accent-hover);
+        }
+
+        textarea {
+            flex: 1;
+            background-color: #09090b;
+            color: #e5e7eb;
+            border: none;
+            padding: 1rem;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 0.95rem;
+            resize: none;
+            line-height: 1.5;
+        }
+
+        textarea:focus {
+            outline: none;
+        }
+
+        .output-box {
+            height: 120px;
+            background-color: #09090b;
+            border-top: 1px solid var(--border);
+            padding: 0.75rem 1rem;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 0.85rem;
+            color: var(--text-dim);
+            overflow-y: auto;
+            white-space: pre-wrap;
+        }
+
+        .canvas-wrapper {
+            background-color: #000;
+            border: 4px solid var(--border);
+            border-radius: 4px;
+            overflow: hidden;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5);
+        }
+
+        canvas {
+            display: block;
+            width: 512px;
+            height: 512px;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+        }
+
+        .canvas-label {
+            margin-top: 0.75rem;
+            font-size: 0.85rem;
+            color: var(--text-dim);
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>Project FE // Minimal LISP VM</h1>
+    </header>
+
+    <div class="main-container">
+        <!-- Left Panel: Code & Output -->
+        <div class="panel left-panel">
+            <div class="toolbar">
+                <button onclick="runLisp()">Run Code</button>
+                <button onclick="clearCanvasBtn()" style="background-color: #374151;">Clear Canvas</button>
+            </div>
+            <textarea id="code-input">; Project FE LISP Environment
+; Primitives: quote, atom, eq, car, cdr, cons, cond, define, lambda, begin, cls, pixel, rand
+
+(begin
+  (cls)
+  ; Draw a simple procedural pattern
+  (define draw-box 
+    (lambda (x y size color)
+      (cond 
+        ((eq size 0) 0)
+        ('t (begin
+             (pixel x y color)
+             (pixel (+ x size) y color)
+             (pixel x (+ y size) color)
+             (pixel (+ x size) (+ y size) color)
+             (draw-box (+ x 1) (+ y 1) (- size 2) color))))))
+  
+  (draw-box 10 10 100 15)
+  (draw-box 30 30 60 10)
+  'done)</textarea>
+            <div id="output" class="output-box">Ready. Press 'Run Code' to evaluate.</div>
+        </div>
+
+        <!-- Right Panel: Canvas -->
+        <div class="panel right-panel">
+            <div class="canvas-wrapper">
+                <canvas id="vmCanvas" width="128" height="128"></canvas>
+            </div>
+            <div class="canvas-label">Canvas: 128x128px (Scaled 4x)</div>
+        </div>
+    </div>
+
+<script>
+    // --- Canvas Setup ---
+    const canvas = document.getElementById('vmCanvas');
+    const ctx = canvas.getContext('2d');
+    const WIDTH = 128;
+    const HEIGHT = 128;
+
+    // Standard 16-color VGA-like palette
+    const PALETTE = [
+        '#000000', '#0000aa', '#00aa00', '#00aaaa',
+        '#aa0000', '#aa00aa', '#aa5500', '#aaaaaa',
+        '#555555', '#5555ff', '#55ff55', '#55ffff',
+        '#ff5555', '#ff55ff', '#ffff55', '#ffffff'
+    ];
+
+    function clearCanvas() {
+        ctx.fillStyle = PALETTE[0];
+        ctx.fillRect(0, 0, WIDTH, HEIGHT);
+    }
+
+    function setPixel(x, y, colorIndex) {
+        const xi = Math.floor(x);
+        const yi = Math.floor(y);
+        if (xi >= 0 && xi < WIDTH && yi >= 0 && yi < HEIGHT) {
+            const cIdx = Math.floor(colorIndex) % PALETTE.length;
+            ctx.fillStyle = PALETTE[cIdx < 0 ? 0 : cIdx];
+            ctx.fillRect(xi, yi, 1, 1);
+        }
+    }
+
+    clearCanvas();
+
+    // --- LISP Parser & VM Engine ---
+    
+    // Tokenizer
+    function tokenize(input) {
+        return input.replace(/;.*/g, '') // strip comments
+                    .replace(/\(/g, ' ( ')
+                    .replace(/\)/g, ' ) ')
+                    .trim()
+                    .split(/\s+/)
+                    .filter(token => token.length > 0);
+    }
+
+    // Parser
+    function parse(tokens) {
+        if (tokens.length === 0) {
+            throw new Error('Unexpected EOF while reading');
+        }
+        const token = tokens.shift();
+        if (token === '(') {
+            const list = [];
+            while (tokens[0] !== ')') {
+                if (tokens.length === 0) throw new Error('Missing closing parenthesis');
+                list.push(parse(tokens));
+            }
+            tokens.shift(); // remove ')'
+            return list;
+        } else if (token === ')') {
+            falsy = true;
+            throw new Error('Unexpected')
+        } else {
+            return parseAtom(token);
+        }
+    }
+
+    function parseAtom(token) {
+        if (token === "'t" || token === "t") return true;
+        if (token === "nil" || token === "NIL") return [];
+        if (!isNaN(Number(token))) return Number(token);
+        if (token.startsWith("'")) return ['quote', parseAtom(token.slice(1))];
+        return token; // symbol
+    }
+
+    // Environment
+    class Environment {
+        constructor(bindings = {}, outer = null) {
+            this.bindings = bindings;
+            this.outer = outer;
+        }
+        find(variable) {
+            if (variable in this.bindings) return this;
+            if (this.outer) return this.outer.find(variable);
+            throw new Error(`Unbound symbol: ${variable}`);
+        }
+        set(variable, value) {
+            this.bindings[variable] = value;
+        }
+    }
+
+    // Global Environment Setup
+    const globalEnv = new Environment({
+        '+': (a, b) => a + b,
+        '-': (a, b) => a - b,
+        '*': (a, b) => a * b,
+        '/': (a, b) => Math.floor(a / b),
+        '<': (a, b) => a < b,
+        '>': (a, b) => a > b,
+        '=': (a, b) => a === b,
+        'atom': x => !Array.isArray(x),
+        'eq': (a, b) => a === b,
+        'car': x => x[0],
+        'cdr': x => x.slice(1),
+        'cons': (x, y) => [x].concat(y),
+        'cls': () => { clearCanvas(); return 0; },
+        'pixel': (x, y, c) => { setPixel(x, y, c); return c; },
+        'rand': n => Math.floor(Math.random() * n)
+    });
+
+    // Evaluator
+    function evaluate(exp, env) {
+        // Self-evaluating literals
+        if (typeof exp === 'number') return exp;
+        if (typeof exp === 'boolean') return exp;
+        if (exp === null) return [];
+
+        // Variable lookup
+        if (typeof exp === 'string') {
+            return env.find(exp).bindings[exp];
+        }
+
+        // Special Forms
+        const head = exp[0];
+
+        if (head === 'quote') {
+            return exp[1];
+        }
+
+        if (head === 'if' || head === 'cond') {
+            // Simplified cond handling
+            for (let i = 1; i < exp.length; i++) {
+                const clause = exp[i];
+                if (evaluate(clause[0], env)) {
+                    return evaluate(clause[1], env);
+                }
+            }
+            return [];
+        }
+
+        if (head === 'define') {
+            const [, symbol, expr] = exp;
+            const val = evaluate(expr, env);
+            env.set(symbol, val);
+            return symbol;
+        }
+
+        if (head === 'lambda') {
+            const [, params, body] = exp;
+            return (...args) => {
+                const localBindings = {};
+                for (let i = 0; i < params.length; i++) {
+                    localBindings[params[i]] = args[i];
+                }
+                const localEnv = new Environment(localBindings, env);
+                return evaluate(body, localEnv);
+            };
+        }
+
+        if (head === 'begin') {
+            let res = [];
+            for (let i = 1; i < exp.length; i++) {
+                res = evaluate(exp[i], env);
+            }
+            return res;
+        }
+
+        // Procedure Application
+        const proc = evaluate(head, env);
+        const args = exp.slice(1).map(arg => evaluate(arg, env));
+        
+        if (typeof proc !== 'function') {
+            throw new Error(`Not a function: ${head}`);
+        }
+        return proc(...args);
+    }
+
+    // UI Hook
+    function runLisp() {
+        const code = document.getElementById('code-input').value;
+        const outputEl = document.getElementById('output');
+        try {
+            const tokens = tokenize(code);
+            let result = null;
+            // Handle multiple top-level expressions sequentially
+            while (tokens.length > 0) {
+                const ast = parse(tokens);
+                result = evaluate(ast, globalEnv);
+            }
+            outputEl.style.color = '#34d399';
+            outputEl.textContent = `> Success\nResult: ${JSON.stringify(result)}`.replace(/"/g, '');
+        } catch (err) {
+            outputEl.style.color = '#f87171';
+            outputEl.textContent = `> Error\n${err.message}`;
+        }
+    }
+
+    function clearCanvasBtn() {
+        clearCanvas();
+        document.getElementById('output').textContent = "Canvas cleared.";
+    }
+</script>
+</body>
+</html>

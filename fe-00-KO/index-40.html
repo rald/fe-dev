@@ -1,0 +1,939 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Pantasya Fe IDE</title>
+    <style>
+        :root {
+            --bg: #0b0c10;
+            --panel: #1f2833;
+            --text: #c5c6c7;
+            --accent: #66fcf1;
+            --highlight: #45a29e;
+            --danger: #ef7d57;
+            --warning: #ffcd75;
+        }
+        body {
+            background: var(--bg);
+            color: var(--text);
+            font-family: 'Courier New', Courier, monospace;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            margin: 0;
+            min-height: 100vh;
+            padding: 10px;
+            box-sizing: border-box;
+        }
+        .container {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 15px;
+            max-width: 940px;
+            width: 100%;
+            background: var(--panel);
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            box-sizing: border-box;
+        }
+        .header {
+            width: 100%;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 2px solid var(--highlight);
+            padding-bottom: 8px;
+            margin-bottom: 5px;
+        }
+        .header h1 {
+            margin: 0;
+            font-size: 18px;
+            color: var(--accent);
+            letter-spacing: 1px;
+        }
+        .header span {
+            font-size: 12px;
+            color: var(--text);
+            opacity: 0.7;
+        }
+        .editor-pane, .viewport-pane {
+            display: flex;
+            flex-direction: column;
+            flex: 1 1 350px;
+        }
+        .viewport-pane {
+            align-items: center;
+        }
+        textarea {
+            background: #0b0c10;
+            color: var(--accent);
+            border: 2px solid var(--highlight);
+            border-radius: 4px;
+            padding: 10px;
+            font-family: monospace;
+            font-size: 13px;
+            resize: vertical;
+            min-height: 400px;
+            flex-grow: 1;
+            outline: none;
+            box-sizing: border-box;
+            tab-size: 2;
+        }
+        canvas {
+            width: 100%;
+            max-width: 512px;
+            height: auto;
+            aspect-ratio: 1 / 1;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+            border: 4px solid var(--highlight);
+            background: #1a1c2c;
+            box-shadow: 0 0 15px rgba(102, 252, 241, 0.2);
+            box-sizing: border-box;
+            cursor: pointer;
+            outline: none;
+        }
+        canvas.captured {
+            border-color: var(--accent);
+            box-shadow: 0 0 20px rgba(102, 252, 241, 0.6);
+            cursor: none;
+        }
+        .canvas-status {
+            margin-top: 8px;
+            background: #0b0c10;
+            color: var(--text);
+            padding: 6px 10px;
+            font-size: 12px;
+            border-radius: 4px;
+            border: 1px solid var(--highlight);
+            text-align: center;
+            width: 100%;
+            max-width: 512px;
+            box-sizing: border-box;
+        }
+        .toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-top: 10px;
+        }
+        button, label.btn {
+            background: var(--highlight);
+            color: var(--bg);
+            border: none;
+            padding: 8px 14px;
+            font-family: monospace;
+            font-weight: bold;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: 0.2s;
+            text-align: center;
+            flex: 1;
+        }
+        button:hover, label.btn:hover {
+            background: var(--accent);
+        }
+        button.running {
+            background: var(--danger);
+            color: #fff;
+        }
+        button.running:hover {
+            background: #ff5533;
+        }
+        input[type="file"] { display: none; }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <div class="header">
+            <h1>Pantasya Fe IDE</h1>
+            <span>v3.7 (rxi/fe Functions & While Loops)</span>
+        </div>
+
+        <div class="editor-pane">
+            <textarea id="code-input" spellcheck="false">(= add (fn (a b)
+  (+ a b)
+))
+
+(= setup (fn ()
+  (print "--- Testing rxi/fe Style & While Loops ---")
+  (= total (add 20 22))
+  (print "20 + 22 =" total)
+  
+  (= i 0)
+  (while (< i 3)
+    (print "Loop index:" i)
+    (= i (+ i 1))
+  )
+))
+
+(= update (fn ()
+  (cls 0)
+  (text "Check Console for Fe Output" 5 60 11)
+))</textarea>
+            <div class="toolbar">
+                <button id="run-stop-btn">RUN</button>
+                <button id="download-btn">SAVE</button>
+                <label for="upload-file" class="btn">LOAD</label>
+                <input type="file" id="upload-file" accept=".lsp,.txt,.fe">
+            </div>
+        </div>
+
+        <div class="viewport-pane">
+            <canvas id="screen" width="128" height="128" tabindex="0"></canvas>
+            <div id="status-overlay" class="canvas-status">Click canvas to focus & capture inputs</div>
+        </div>
+    </div>
+
+    <script>
+        const SWEETIE_16 = [
+            0x1a1c2c, 0x5d275d, 0xb13e53, 0xef7d57,
+            0xffcd75, 0xa7f070, 0x38b764, 0x257179,
+            0x29366f, 0x3b5dc9, 0x41a6f6, 0x73eff7,
+            0xf4f4f4, 0x94b0c2, 0x566c86, 0x333c57
+        ];
+        const FB_W = 128, FB_H = 128;
+        const framebuffer = new Uint8Array(FB_W * FB_H);
+
+        const canvas = document.getElementById('screen');
+        const statusOverlay = document.getElementById('status-overlay');
+        const codeInput = document.getElementById('code-input');
+        const ctx = canvas.getContext('2d');
+        const imgData = ctx.createImageData(FB_W, FB_H);
+        const buf32 = new Uint32Array(imgData.data.buffer);
+        const pal32 = SWEETIE_16.map(hex => 0xFF000000 | ((hex & 0xFF) << 16) | (hex & 0xFF00) | ((hex & 0xFF0000) >> 16));
+
+        let isRunning = false;
+        let animationFrameId = null;
+        let frameCount = 0;
+        let lastFrameTimestamp = 0;
+        let engineStartTime = 0;
+
+        let activeKeys = {};
+        let prevKeys = {};
+        let activeMouseButtons = {};
+        let prevMouseButtons = {};
+        let stateMouseX = 64;
+        let stateMouseY = 64;
+        let isCaptured = false;
+
+        let vmVariables = {};
+        let functions = {};
+        let functionArgs = {};
+        let functionSourceMap = {};
+        let globalStatements = [];
+        let prngSeed = 12345;
+
+        class ProgramEndedSignal extends Error {
+            constructor(message = "Program ended.") {
+                super(message);
+                this.name = "ProgramEndedSignal";
+            }
+        }
+
+        class SyntaxError extends Error {
+            constructor(message, line = 1, col = 1) {
+                super(`Line ${line}, Col ${col}: ${message}`);
+                this.name = "SyntaxError";
+                this.line = line;
+                this.col = col;
+            }
+        }
+
+        class RuntimeError extends Error {
+            constructor(message, line = 1, col = 1) {
+                super(`Line ${line}, Col ${col}: ${message}`);
+                this.name = "RuntimeError";
+                this.line = line;
+                this.col = col;
+            }
+        }
+
+        const runStopBtn = document.getElementById('run-stop-btn');
+
+        function logToConsole(message, type = 'print') {
+            if (type === 'error') console.error(`[VM Error] ${message}`);
+            else if (type === 'warn') console.warn(`[VM Warn] ${message}`);
+            else console.log(`[VM Log] ${message}`);
+        }
+
+        const DOS_FONT = {
+            ' ': [0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00], '!': [0x18,0x18,0x18,0x18,0x18,0x00,0x18,0x00],
+            '"': [0x6c,0x6c,0x28,0x00,0x00,0x00,0x00,0x00], '#': [0x28,0x28,0x7c,0x28,0x7c,0x28,0x28,0x00],
+            '$': [0x10,0x3c,0x50,0x38,0x14,0x78,0x10,0x00], '%': [0x63,0x33,0x18,0x0c,0x66,0x33,0x00,0x00],
+            '&': [0x30,0x48,0x30,0x4c,0x4a,0x4a,0x34,0x00], '\'': [0x18,0x18,0x08,0x00,0x00,0x00,0x00,0x00],
+            '(': [0x0c,0x12,0x20,0x20,0x20,0x12,0x0c,0x00], ')': [0x30,0x28,0x04,0x04,0x04,0x28,0x30,0x00],
+            '*': [0x00,0x28,0x10,0x7c,0x10,0x28,0x00,0x00], '+': [0x00,0x08,0x08,0x3e,0x08,0x08,0x00,0x00],
+            ',': [0x00,0x00,0x00,0x00,0x00,0x18,0x18,0x08], '-': [0x00,0x00,0x00,0x3e,0x00,0x00,0x00,0x00],
+            '.': [0x00,0x00,0x00,0x00,0x00,0x18,0x18,0x00], '/': [0x01,0x02,0x04,0x08,0x10,0x20,0x40,0x00],
+            '0': [0x3c,0x46,0x4a,0x52,0x62,0x42,0x3c,0x00], '1': [0x18,0x28,0x08,0x08,0x08,0x08,0x3e,0x00],
+            '2': [0x3c,0x42,0x02,0x3c,0x40,0x40,0x7e,0x00], '3': [0x3c,0x42,0x02,0x1c,0x02,0x42,0x3c,0x00],
+            '4': [0x22,0x22,0x22,0x7e,0x02,0x02,0x02,0x00], '5': [0x7e,0x40,0x40,0x3c,0x02,0x42,0x3c,0x00],
+            '6': [0x3c,0x40,0x40,0x7c,0x42,0x42,0x3c,0x00], '7': [0x7e,0x02,0x04,0x08,0x10,0x20,0x40,0x00],
+            '8': [0x3c,0x42,0x42,0x3c,0x42,0x42,0x3c,0x00], '9': [0x3c,0x42,0x42,0x3e,0x02,0x02,0x3c,0x00],
+            ':': [0x00,0x18,0x18,0x00,0x18,0x18,0x00,0x00], ';': [0x00,0x18,0x18,0x00,0x18,0x18,0x08,0x00],
+            '<': [0x04,0x08,0x10,0x20,0x10,0x08,0x04,0x00], '=': [0x00,0x00,0x3e,0x00,0x3e,0x00,0x00,0x00],
+            '>': [0x20,0x10,0x08,0x04,0x08,0x10,0x20,0x00], '?': [0x3c,0x42,0x02,0x0c,0x10,0x00,0x10,0x00],
+            '@': [0x3c,0x42,0x5a,0x5a,0x58,0x40,0x3c,0x00], 'A': [0x18,0x24,0x42,0x42,0x7e,0x42,0x42,0x00],
+            'B': [0x7c,0x42,0x42,0x7c,0x42,0x42,0x7c,0x00], 'C': [0x3c,0x42,0x40,0x40,0x40,0x42,0x3c,0x00],
+            'D': [0x78,0x44,0x42,0x42,0x42,0x44,0x78,0x00], 'E': [0x7e,0x40,0x40,0x7c,0x40,0x40,0x7e,0x00],
+            'F': [0x7e,0x40,0x40,0x7c,0x40,0x40,0x40,0x00], 'G': [0x3c,0x42,0x40,0x4e,0x42,0x42,0x3c,0x00],
+            'H': [0x42,0x42,0x42,0x7e,0x42,0x42,0x42,0x00], 'I': [0x3e,0x08,0x08,0x08,0x08,0x08,0x3e,0x00],
+            'J': [0x1e,0x04,0x04,0x04,0x44,0x44,0x38,0x00], 'K': [0x42,0x44,0x48,0x50,0x48,0x44,0x42,0x00],
+            'L': [0x40,0x40,0x40,0x40,0x40,0x40,0x7e,0x00], 'M': [0x41,0x63,0x55,0x49,0x41,0x41,0x41,0x00],
+            'N': [0x42,0x62,0x52,0x4a,0x46,0x42,0x42,0x00], 'O': [0x3c,0x42,0x42,0x42,0x42,0x42,0x3c,0x00],
+            'P': [0x7c,0x42,0x42,0x7c,0x40,0x40,0x40,0x00], 'Q': [0x3c,0x42,0x42,0x42,0x52,0x4a,0x3c,0x00],
+            'R': [0x7c,0x42,0x42,0x7c,0x48,0x44,0x42,0x00], 'S': [0x3c,0x42,0x40,0x3c,0x02,0x42,0x3c,0x00],
+            'T': [0xfe,0x10,0x10,0x10,0x10,0x10,0x10,0x00], 'U': [0x42,0x42,0x42,0x42,0x42,0x42,0x3c,0x00],
+            'V': [0x42,0x42,0x42,0x42,0x24,0x24,0x18,0x00], 'W': [0x41,0x41,0x41,0x49,0x55,0x63,0x41,0x00],
+            'X': [0x42,0x24,0x18,0x18,0x24,0x42,0x42,0x00], 'Y': [0x42,0x24,0x18,0x10,0x10,0x10,0x10,0x00],
+            'Z': [0x7e,0x02,0x04,0x08,0x10,0x20,0x7e,0x00], 'a': [0x00,0x00,0x3c,0x02,0x3e,0x42,0x3c,0x00],
+            'b': [0x40,0x40,0x5c,0x62,0x42,0x42,0x7c,0x00], 'c': [0x00,0x00,0x3c,0x40,0x40,0x42,0x3c,0x00],
+            'd': [0x02,0x02,0x3a,0x46,0x42,0x42,0x3c,0x00], 'e': [0x00,0x00,0x3c,0x42,0x7e,0x40,0x3c,0x00],
+            'f': [0x1c,0x22,0x20,0x78,0x20,0x20,0x70,0x00], 'g': [0x00,0x00,0x3c,0x42,0x42,0x3c,0x02,0x3c],
+            'h': [0x40,0x40,0x5c,0x62,0x42,0x42,0x42,0x00], 'i': [0x18,0x00,0x38,0x08,0x08,0x08,0x3e,0x00],
+            'j': [0x06,0x00,0x0e,0x02,0x02,0x42,0x42,0x3c], 'k': [0x40,0x40,0x48,0x50,0x60,0x50,0x48,0x00],
+            'l': [0x38,0x08,0x08,0x08,0x08,0x08,0x3e,0x00], 'm': [0x00,0x00,0x66,0x5a,0x5a,0x42,0x42,0x00],
+            'n': [0x00,0x00,0x5c,0x62,0x42,0x42,0x42,0x00], 'o': [0x00,0x00,0x3c,0x42,0x42,0x42,0x3c,0x00],
+            'p': [0x00,0x00,0x7c,0x42,0x42,0x7c,0x40,0x40], 'q': [0x00,0x00,0x3c,0x42,0x42,0x3c,0x02,0x02],
+            'r': [0x00,0x00,0x5c,0x62,0x40,0x40,0x40,0x00], 's': [0x00,0x00,0x3c,0x40,0x3c,0x02,0x3c,0x00],
+            't': [0x20,0x20,0x7c,0x20,0x20,0x22,0x1c,0x00], 'u': [0x00,0x00,0x42,0x42,0x42,0x42,0x3c,0x00],
+            'v': [0x00,0x00,0x42,0x42,0x42,0x24,0x18,0x00], 'w': [0x00,0x00,0x41,0x49,0x55,0x55,0x22,0x00],
+            'x': [0x00,0x00,0x42,0x24,0x18,0x24,0x42,0x00], 'y': [0x00,0x00,0x42,0x42,0x42,0x3c,0x02,0x3c],
+            'z': [0x00,0x00,0x7e,0x08,0x10,0x20,0x7e,0x00]
+        };
+
+        function drawText(textStr, x, y, c) {
+            if (textStr === undefined || textStr === null) textStr = "";
+            if (typeof textStr !== 'string') textStr = String(textStr);
+            textStr = textStr.replace(/^["'](.*)["']$/, '$1');
+            
+            let cursorX = Math.floor(x);
+            let cursorY = Math.floor(y);
+            for (let i = 0; i < textStr.length; i++) {
+                const charGlyph = DOS_FONT[textStr[i]] || DOS_FONT[' '];
+                for (let row = 0; row < 8; row++) {
+                    const rowBits = charGlyph[row];
+                    for (let col = 0; col < 8; col++) {
+                        if ((rowBits & (1 << (7 - col))) !== 0) {
+                            pset(cursorX + col, cursorY + row, c);
+                        }
+                    }
+                }
+                cursorX += 8;
+            }
+        }
+
+        function drawRect(x, y, w, h, c) {
+            x = Math.floor(x); y = Math.floor(y); w = Math.floor(w); h = Math.floor(h);
+            for (let px = x; px <= x + w; px++) { pset(px, y, c); pset(px, y + h, c); }
+            for (let py = y; py <= y + h; py++) { pset(x, py, c); pset(x + w, py, c); }
+        }
+
+        function fillRect(x, y, w, h, c) {
+            x = Math.floor(x); y = Math.floor(y); w = Math.floor(w); h = Math.floor(h);
+            for (let py = y; py <= y + h; py++) {
+                for (let px = x; px <= x + w; px++) { pset(px, py, c); }
+            }
+        }
+
+        function fillCirc(cx, cy, r, c) {
+            cx = Math.floor(cx); cy = Math.floor(cy); r = Math.floor(r);
+            for (let py = -r; py <= r; py++) {
+                for (let px = -r; px <= r; px++) {
+                    if (px*px + py*py <= r*r) { pset(cx + px, cy + py, c); }
+                }
+            }
+        }
+
+        codeInput.addEventListener('keydown', (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'l') {
+                e.preventDefault();
+                const input = prompt("Go to line:column (e.g. 5:12 or just 5):", "1:1");
+                if (!input) return;
+
+                let parts = input.split(':');
+                let targetLine = parseInt(parts[0], 10);
+                let targetCol = parts[1] ? parseInt(parts[1], 10) : 1;
+
+                if (isNaN(targetLine) || targetLine < 1) return;
+                if (isNaN(targetCol) || targetCol < 1) targetCol = 1;
+
+                const lines = codeInput.value.replace(/\r\n?/g, '\n').split('\n');
+                targetLine = Math.min(targetLine, lines.length);
+                
+                let charIndex = 0;
+                for (let l = 0; l < targetLine - 1; l++) {
+                    charIndex += lines[l].length + 1;
+                }
+                targetCol = Math.min(targetCol, lines[targetLine - 1].length + 1);
+                charIndex += (targetCol - 1);
+
+                codeInput.focus();
+                codeInput.setSelectionRange(charIndex, charIndex);
+
+                const lineHeight = parseInt(window.getComputedStyle(codeInput).lineHeight) || 16;
+                codeInput.scrollTop = Math.max(0, (targetLine - 5) * lineHeight);
+                return;
+            }
+
+            if (e.key === 'Tab') {
+                e.preventDefault();
+                const start = codeInput.selectionStart;
+                const end = codeInput.selectionEnd;
+                codeInput.value = codeInput.value.substring(0, start) + '  ' + codeInput.value.substring(end);
+                codeInput.selectionStart = codeInput.selectionEnd = start + 2;
+            }
+        });
+
+        canvas.addEventListener('click', async () => {
+            canvas.focus();
+            try {
+                if (!document.pointerLockElement) await canvas.requestPointerLock();
+            } catch (err) { console.warn(err); }
+        });
+
+        document.addEventListener('pointerlockchange', () => {
+            if (document.pointerLockElement === canvas) {
+                isCaptured = true;
+                canvas.classList.add('captured');
+                statusOverlay.textContent = "Captured (Press ESC to release)";
+                statusOverlay.style.color = "var(--accent)";
+            } else {
+                if (isRunning) releaseCapture();
+            }
+        });
+
+        function releaseCapture() {
+            if (document.pointerLockElement === canvas) document.exitPointerLock();
+            isCaptured = false;
+            activeKeys = {};
+            activeMouseButtons = {};
+            canvas.classList.remove('captured');
+            statusOverlay.textContent = "Click canvas to focus & capture inputs";
+            statusOverlay.style.color = "var(--text)";
+        }
+
+        document.addEventListener('mousemove', (e) => {
+            if (!isCaptured) return;
+            stateMouseX += e.movementX;
+            stateMouseY += e.movementY;
+            stateMouseX = Math.max(0, Math.min(FB_W - 1, stateMouseX));
+            stateMouseY = Math.max(0, Math.min(FB_H - 1, stateMouseY));
+        });
+
+        canvas.addEventListener('mousedown', (e) => { if (isCaptured) activeMouseButtons[e.button] = true; });
+        canvas.addEventListener('mouseup', (e) => { if (isCaptured) activeMouseButtons[e.button] = false; });
+        window.addEventListener('keydown', (e) => { if (isCaptured) activeKeys[e.key] = true; });
+        window.addEventListener('keyup', (e) => { if (isCaptured) activeKeys[e.key] = false; });
+
+        function pset(x, y, c) {
+            x = Math.floor(x); y = Math.floor(y);
+            if (x < 0 || x >= FB_W || y < 0 || y >= FB_H) return false;
+            framebuffer[y * FB_W + x] = c & 15;
+            return true;
+        }
+
+        function parseCodeBlocks(source) {
+            functions = {}; 
+            functionArgs = {}; 
+            vmVariables = {}; 
+            globalStatements = [];
+            functionSourceMap = {};
+            
+            const rawLines = source.replace(/\r\n?/g, '\n').split('\n');
+            let linePositions = [];
+            let charCount = 0;
+            for(let l = 0; l < rawLines.length; l++) {
+                linePositions.push({ line: l + 1, startIdx: charCount, text: rawLines[l] });
+                charCount += rawLines[l].length + 1; 
+            }
+
+            let cleanSource = source.replace(/\r\n?/g, '\n').replace(/#\|[\s\S]*?\|#/g, '');
+
+            let inString = false;
+            for (let idx = 0; idx < cleanSource.length; idx++) {
+                if (cleanSource[idx] === '"') {
+                    inString = !inString;
+                }
+            }
+            if (inString) {
+                let lastQuoteIdx = cleanSource.lastIndexOf('"');
+                let curLineObj = linePositions.find(lp => lastQuoteIdx >= lp.startIdx && lastQuoteIdx < lp.startIdx + lp.text.length + 1);
+                throw new SyntaxError("Unterminated string literal", curLineObj ? curLineObj.line : 1, curLineObj ? (lastQuoteIdx - curLineObj.startIdx) + 1 : 1);
+            }
+
+            let globalDepth = 0;
+            let firstOpenIdx = -1;
+            for (let idx = 0; idx < cleanSource.length; idx++) {
+                if (cleanSource[idx] === '(') {
+                    if (globalDepth === 0) firstOpenIdx = idx;
+                    globalDepth++;
+                } else if (cleanSource[idx] === ')') {
+                    globalDepth--;
+                    if (globalDepth < 0) {
+                        let curLineObj = linePositions.find(lp => idx >= lp.startIdx && idx < lp.startIdx + lp.text.length + 1);
+                        throw new SyntaxError("Unexpected closing parenthesis ')'", curLineObj ? curLineObj.line : 1, curLineObj ? (idx - lpStart(curLineObj)) + 1 : 1);
+                    }
+                }
+            }
+            if (globalDepth > 0) {
+                let curLineObj = linePositions.find(lp => firstOpenIdx >= lp.startIdx && firstOpenIdx < lp.startIdx + lp.text.length + 1);
+                throw new SyntaxError("Unclosed parenthesis '('", curLineObj ? curLineObj.line : 1, curLineObj ? (firstOpenIdx - curLineObj.startIdx) + 1 : 1);
+            }
+
+            function lpStart(obj) { return obj.startIdx; }
+
+            let i = 0;
+            while (i < cleanSource.length) {
+                if (cleanSource[i] === '(') {
+                    let startIndex = i;
+                    let depth = 0;
+                    let blockStr = "";
+                    
+                    for (let j = i; j < cleanSource.length; j++) {
+                        if (cleanSource[j] === '(') depth++;
+                        if (cleanSource[j] === ')') depth--;
+                        blockStr += cleanSource[j];
+                        if (depth === 0) {
+                            i = j;
+                            break;
+                        }
+                    }
+
+                    const trimmedStmt = blockStr.trim();
+                    if (trimmedStmt) {
+                        globalStatements.push(trimmedStmt);
+                        let currentLineObj = linePositions.find(lp => startIndex >= lp.startIdx && startIndex < lp.startIdx + lp.text.length + 1);
+                        functionSourceMap[trimmedStmt] = { 
+                            line: currentLineObj ? currentLineObj.line : 1, 
+                            col: currentLineObj ? (startIndex - currentLineObj.startIdx) + 1 : 1 
+                        };
+                    }
+                }
+                i++;
+            }
+        }
+
+        function parseStatementsWithMap(str, linePositions, blockOffset) {
+            const statements = [];
+            let current = "", depth = 0;
+            let stmtStartIndex = 0;
+            
+            for (let i = 0; i < str.length; i++) {
+                let char = str[i];
+                if (depth === 0 && char.trim() !== '') stmtStartIndex = i;
+                if (char === '(') depth++;
+                if (char === ')') depth--;
+                current += char;
+                if (depth === 0 && current.trim().length > 0) {
+                    const stmt = current.trim();
+                    statements.push(stmt);
+                    
+                    let absoluteIdx = blockOffset + stmtStartIndex;
+                    let currentLineObj = linePositions.find(lp => absoluteIdx >= lp.startIdx && absoluteIdx < lp.startIdx + lp.text.length + 1);
+                    
+                    functionSourceMap[stmt] = { 
+                        line: currentLineObj ? currentLineObj.line : 1, 
+                        col: currentLineObj ? (absoluteIdx - currentLineObj.startIdx) + 1 : 1 
+                    };
+                    
+                    current = "";
+                }
+            }
+            return statements;
+        }
+
+        function executeStatements(statements, context) {
+            for (let stmt of statements) evaluateStatement(stmt, context);
+        }
+
+        function evaluateStatement(stmt, context) {
+            stmt = stmt.trim();
+            if (!stmt.startsWith("(") || !stmt.endsWith(")")) return;
+            const inner = stmt.substring(1, stmt.length - 1).trim();
+            const parts = parseTokens(inner);
+            if (parts.length === 0) return;
+
+            const loc = functionSourceMap[stmt] || { line: 1, col: 1 };
+            const op = parts[0];
+
+            try {
+                if (op === "end") {
+                    throw new ProgramEndedSignal();
+                } else if (op === "=") {
+                    const varName = parts[1];
+                    const valExpr = parts.slice(2).join(" ");
+                    
+                    if (valExpr.startsWith("(fn")) {
+                        const innerFn = valExpr.substring(1, valExpr.length - 1).trim();
+                        const fnTokens = parseTokens(innerFn);
+                        if (fnTokens[0] === "fn") {
+                            const argsListStr = fnTokens[1].substring(1, fnTokens[1].length - 1).trim();
+                            const argNames = argsListStr ? argsListStr.split(/\s+/) : [];
+                            const bodyStmtsStr = fnTokens.slice(2).join(" ");
+                            
+                            functions[varName] = parseStatementsWithMap(bodyStmtsStr, [{ line: loc.line, startIdx: 0, text: bodyStmtsStr }], 0);
+                            functionArgs[varName] = argNames;
+                            return;
+                        }
+                    }
+                    vmVariables[varName] = evaluateExpression(valExpr, context, loc);
+                } else if (op === "srand") {
+                    prngSeed = Math.floor(evaluateExpression(parts.slice(1).join(" "), context, loc));
+                } else if (op === "print") {
+                    const evaluatedArgs = parts.slice(1).map(arg => {
+                        let val = evaluateExpression(arg, context, loc);
+                        if (typeof val === 'string') return val.replace(/^["'](.*)["']$/, '$1');
+                        return val;
+                    });
+                    logToConsole(evaluatedArgs.join(" "), 'print');
+                } else if (op === "warn") {
+                    const evaluatedArgs = parts.slice(1).map(arg => {
+                        let val = evaluateExpression(arg, context, loc);
+                        if (typeof val === 'string') return val.replace(/^["'](.*)["']$/, '$1');
+                        return val;
+                    });
+                    logToConsole(evaluatedArgs.join(" "), 'warn');
+                } else if (op === "error") {
+                    const evaluatedArgs = parts.slice(1).map(arg => {
+                        let val = evaluateExpression(arg, context, loc);
+                        if (typeof val === 'string') return val.replace(/^["'](.*)["']$/, '$1');
+                        return val;
+                    });
+                    throw new RuntimeError(evaluatedArgs.join(" "), loc.line, loc.col);
+                } else if (op === "if") {
+                    let handled = false;
+                    let i = 1;
+
+                    if (i < parts.length) {
+                        let condition = evaluateExpression(parts[i], context, loc);
+                        let body = parts[i + 1];
+                        if (condition) {
+                            evaluateStatement(body, context);
+                            handled = true;
+                        }
+                        i += 2;
+                    }
+
+                    while (!handled && i < parts.length && parts[i] === "elseif") {
+                        let condition = evaluateExpression(parts[i + 1], context, loc);
+                        let body = parts[i + 2];
+                        if (condition) {
+                            evaluateStatement(body, context);
+                            handled = true;
+                        }
+                        i += 3;
+                    }
+
+                    if (!handled && i < parts.length && parts[i] === "else") {
+                        let body = parts[i + 1];
+                        evaluateStatement(body, context);
+                    }
+                } else if (op === "while") {
+                    const condExpr = parts[1];
+                    const bodyStmts = parts.slice(2);
+                    while (evaluateExpression(condExpr, context, loc)) {
+                        for (let s of bodyStmts) {
+                            evaluateStatement(s, context);
+                        }
+                    }
+                } else if (op === "block") {
+                    for (let i = 1; i < parts.length; i++) evaluateStatement(parts[i], context);
+                } else if (op === "cls") {
+                    framebuffer.fill((parts.length > 1 ? evaluateExpression(parts[1], context, loc) : 0) & 15);
+                } else if (op === "rect") {
+                    const a = parts.slice(1).map(arg => evaluateExpression(arg, context, loc));
+                    drawRect(a[0], a[1], a[2], a[3], a[4]);
+                } else if (op === "frect") {
+                    const a = parts.slice(1).map(arg => evaluateExpression(arg, context, loc));
+                    fillRect(a[0], a[1], a[2], a[3], a[4]);
+                } else if (op === "fcirc") {
+                    const a = parts.slice(1).map(arg => evaluateExpression(arg, context, loc));
+                    fillCirc(a[0], a[1], a[2], a[3]);
+                } else if (op === "text") {
+                    const a = parts.slice(1).map(arg => evaluateExpression(arg, context, loc));
+                    drawText(a[0], a[1], a[2], a[3]);
+                } else {
+                    evaluateExpression(inner, context, loc);
+                }
+            } catch (err) {
+                if (err instanceof ProgramEndedSignal || err instanceof RuntimeError || err instanceof SyntaxError) {
+                    throw err;
+                }
+                throw new RuntimeError(err.message, loc.line, loc.col);
+            }
+        }
+
+        function evaluateExpression(expr, context, loc = { line: 1, col: 1 }) {
+            expr = expr.trim();
+            if (!isNaN(expr)) return parseFloat(expr);
+            if (context && context[expr] !== undefined) return context[expr];
+            if (vmVariables[expr] !== undefined) return vmVariables[expr];
+            
+            if (expr === "timestamp") return Date.now();
+            if (expr === "clock") return (performance.now() - engineStartTime) / 1000.0;
+            if (expr === "mouse-x") return stateMouseX;
+            if (expr === "mouse-y") return stateMouseY;
+            if (expr === "true" || expr === "t") return true;
+            if (expr === "false" || expr === "nil") return false;
+            if (expr.startsWith('"') && expr.endsWith('"')) return expr.slice(1, -1);
+            if (expr.startsWith("'") && expr.endsWith("'")) return expr.slice(1, -1);
+
+            if (expr.startsWith("(") && expr.endsWith(")")) {
+                const inner = expr.substring(1, expr.length - 1).trim();
+                const parts = parseTokens(inner);
+                const op = parts[0];
+                const args = parts.slice(1).map(arg => evaluateExpression(arg, context, loc));
+
+                if (functions[op]) {
+                    const paramNames = functionArgs[op] || [];
+                    let localContext = { ...context };
+                    for (let i = 0; i < paramNames.length; i++) {
+                        localContext[paramNames[i]] = args[i];
+                    }
+                    let lastVal = null;
+                    for (let s of functions[op]) {
+                        evaluateStatement(s, localContext);
+                    }
+                    return lastVal;
+                }
+
+                if (op === "key") return isCaptured ? !!activeKeys[args[0]] : false;
+                if (op === "key-pressed") return isCaptured ? (!!activeKeys[args[0]] && !prevKeys[args[0]]) : false;
+                if (op === "key-released") return isCaptured ? (!activeKeys[args[0]] && !!prevKeys[args[0]]) : false;
+                if (op === "mouse-btn") return isCaptured ? !!activeMouseButtons[args[0] || 0] : false;
+
+                if (op === "+") return args.reduce((a, b) => a + b, 0);
+                if (op === "-") return args.reduce((a, b) => a - b);
+                if (op === "*") return args.reduce((a, b) => a * b, 1);
+                if (op === "/") {
+                    if (args[1] === 0) throw new RuntimeError("Division by zero", loc.line, loc.col);
+                    return args[0] / args[1];
+                }
+                if (op === "mod") return args[0] % args[1];
+                if (op === ">") return args[0] > args[1];
+                if (op === "<") return args[0] < args[1];
+                if (op === ">=") return args[0] >= args[1];
+                if (op === "<=") return args[0] <= args[1];
+                if (op === "=" || op === "==") return args[0] === args[1];
+
+                if (op === "and") {
+                    for (let i = 1; i < parts.length; i++) {
+                        if (!evaluateExpression(parts[i], context, loc)) return false;
+                    }
+                    return true;
+                }
+                if (op === "or") {
+                    for (let i = 1; i < parts.length; i++) {
+                        if (evaluateExpression(parts[i], context, loc)) return true;
+                    }
+                    return false;
+                }
+                if (op === "not") {
+                    return !evaluateExpression(parts[1], context, loc);
+                }
+
+                if (op === "list") return args;
+                if (op === "get") return args[0][Math.floor(args[1])];
+                if (op === "set") {
+                    args[0][Math.floor(args[1])] = args[2];
+                    return args[2];
+                }
+                if (op === "push") {
+                    args[0].push(args[1]);
+                    return args[0];
+                }
+                if (op === "pop") return args[0].pop();
+                if (op === "push-at") {
+                    args[0].splice(Math.floor(args[1]), 0, args[2]);
+                    return args[0];
+                }
+                if (op === "pop-at") return args[0].splice(Math.floor(args[1]), 1)[0];
+                if (op === "len") {
+                    let target = args[0];
+                    if (Array.isArray(target) || typeof target === 'string') return target.length;
+                    return 0;
+                }
+                if (op === "pad-start") return String(args[0]).padStart(Math.floor(args[1]), String(args[2] || " "));
+            }
+            return expr;
+        }
+
+        function parseTokens(str) {
+            const tokens = [];
+            let current = "", depth = 0, inString = false;
+            for (let i = 0; i < str.length; i++) {
+                let char = str[i];
+                if (char === '"') inString = !inString;
+                if (!inString) {
+                    if (char === '(') depth++;
+                    if (char === ')') depth--;
+                }
+                if (char === ' ' && depth === 0 && !inString) {
+                    if (current.trim().length > 0) tokens.push(current.trim());
+                    current = "";
+                } else {
+                    current += char;
+                }
+            }
+            if (current.trim().length > 0) tokens.push(current.trim());
+            return tokens;
+        }
+
+        function runLoop(timestamp) {
+            if (!isRunning) return;
+
+            let dt = (timestamp - lastFrameTimestamp) / 1000.0;
+            if (dt > 0.1) dt = 0.016;
+            lastFrameTimestamp = timestamp;
+            frameCount++;
+
+            try {
+                vmVariables['mouse-x'] = stateMouseX;
+                vmVariables['mouse-y'] = stateMouseY;
+                vmVariables['frame'] = frameCount;
+
+                if (functions['update']) {
+                    let frameContext = {};
+                    const uArgs = functionArgs['update'] || [];
+                    if (uArgs.length > 0 && uArgs[0] === 'dt') frameContext['dt'] = dt;
+                    executeStatements(functions['update'], frameContext);
+                }
+            } catch (err) {
+                if (err instanceof ProgramEndedSignal) {
+                    for (let i = 0; i < framebuffer.length; i++) buf32[i] = pal32[framebuffer[i]];
+                    ctx.putImageData(imgData, 0, 0);
+                    stopExecution(false);
+                    statusOverlay.textContent = "Program ended successfully.";
+                    statusOverlay.style.color = "var(--accent)";
+                    return;
+                }
+                
+                const errorMsg = err.message || "Unknown runtime error";
+                logToConsole(errorMsg, 'error');
+                stopExecution(false);
+                return;
+            }
+
+            prevKeys = { ...activeKeys };
+            prevMouseButtons = { ...activeMouseButtons };
+
+            for (let i = 0; i < framebuffer.length; i++) buf32[i] = pal32[framebuffer[i]];
+            ctx.putImageData(imgData, 0, 0);
+
+            animationFrameId = requestAnimationFrame(runLoop);
+        }
+
+        function startVMAndRun() {
+            stopExecution(true);
+            framebuffer.fill(0);
+            for (let i = 0; i < framebuffer.length; i++) buf32[i] = pal32[framebuffer[i]];
+            ctx.putImageData(imgData, 0, 0);
+
+            frameCount = 0;
+            engineStartTime = performance.now();
+            statusOverlay.textContent = "Click canvas to focus & capture inputs";
+            statusOverlay.style.color = "var(--text)";
+
+            try {
+                parseCodeBlocks(codeInput.value);
+                vmVariables['frame'] = 0;
+
+                if (globalStatements && globalStatements.length > 0) {
+                    executeStatements(globalStatements, {});
+                }
+
+                if (functions['setup']) executeStatements(functions['setup'], {});
+            } catch (err) {
+                if (err instanceof ProgramEndedSignal) {
+                    for (let i = 0; i < framebuffer.length; i++) buf32[i] = pal32[framebuffer[i]];
+                    ctx.putImageData(imgData, 0, 0);
+                    statusOverlay.textContent = "Program ended immediately.";
+                    stopExecution(false);
+                    return;
+                }
+                const errorMsg = err.message || "Unknown startup error";
+                logToConsole(errorMsg, 'error');
+                stopExecution(false);
+                return;
+            }
+
+            for (let i = 0; i < framebuffer.length; i++) buf32[i] = pal32[framebuffer[i]];
+            ctx.putImageData(imgData, 0, 0);
+
+            if (functions['update']) {
+                isRunning = true;
+                lastFrameTimestamp = performance.now();
+                runStopBtn.textContent = "STOP";
+                runStopBtn.classList.add("running");
+                animationFrameId = requestAnimationFrame(runLoop);
+            } else {
+                statusOverlay.textContent = "Setup complete.";
+                statusOverlay.style.color = "var(--accent)";
+            }
+        }
+
+        function stopExecution(clearCanvas = false) {
+            const wasRunning = isRunning;
+            isRunning = false;
+            releaseCapture();
+            if (animationFrameId) {
+                cancelAnimationFrame(animationFrameId);
+                animationFrameId = null;
+            }
+            
+            if (clearCanvas) {
+                framebuffer.fill(0);
+                for (let i = 0; i < framebuffer.length; i++) buf32[i] = pal32[framebuffer[i]];
+                ctx.putImageData(imgData, 0, 0);
+            }
+
+            runStopBtn.textContent = "RUN";
+            runStopBtn.classList.remove("running");
+            
+            if (wasRunning && statusOverlay.textContent.indexOf("successfully") === -1 && statusOverlay.textContent.indexOf("immediately") === -1) {
+                statusOverlay.textContent = "Program stopped.";
+            }
+        }
+
+        runStopBtn.addEventListener('click', () => { 
+            if (isRunning) {
+                stopExecution(false); 
+            } else {
+                startVMAndRun(); 
+            }
+        });
+
+        document.getElementById('download-btn').addEventListener('click', () => {
+            let filename = prompt("Enter filename for your script:", "script.fe");
+            if (!filename) return;
+            if (!filename.includes('.')) filename += '.fe';
+
+            const normalizedContent = codeInput.value.replace(/\r\n?/g, '\n');
+            const blob = new Blob([normalizedContent], { type: 'text/plain;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            a.click();
+            URL.revokeObjectURL(url);
+        });
+
+        document.getElementById('upload-file').addEventListener('change', (e) => {
+            const file = e.target.files.files ? e.target.files.files[0] : e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                codeInput.value = event.target.result.replace(/\r\n?/g, '\n');
+                statusOverlay.textContent = `Loaded file: ${file.name}`;
+                statusOverlay.style.color = "var(--accent)";
+            };
+            reader.readAsText(file);
+            e.target.value = '';
+        });
+    </script>
+</body>
+</html>

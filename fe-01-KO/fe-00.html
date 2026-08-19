@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>rxi/fe Lisp VM in JS</title>
+    <style>
+        body {
+            background-color: #121212;
+            color: #00ff66;
+            font-family: 'Courier New', Courier, monospace;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            box-sizing: border-box;
+        }
+        h1 {
+            font-size: 1.2rem;
+            margin: 0 0 10px 0;
+            color: #ffffff;
+            border-bottom: 1px solid #333;
+            padding-bottom: 5px;
+        }
+        #terminal {
+            flex: 1;
+            background-color: #0a0a0a;
+            border: 1px solid #333;
+            border-radius: 4px;
+            padding: 15px;
+            overflow-y: auto;
+            white-space: pre-wrap;
+            word-break: break-all;
+            box-shadow: inset 0 0 10px rgba(0,0,0,0.8);
+        }
+        .output-line { margin: 4px 0; }
+        .error { color: #ff5555; }
+        .system { color: #888888; font-style: italic; }
+        #input-form {
+            display: flex;
+            margin-top: 10px;
+        }
+        #prompt {
+            color: #00ff66;
+            padding-right: 8px;
+            font-weight: bold;
+            line-height: 35px;
+        }
+        #expr-input {
+            flex: 1;
+            background-color: #1a1a1a;
+            border: 1px solid #444;
+            color: #fff;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 1rem;
+            padding: 8px;
+            border-radius: 4px;
+            outline: none;
+        }
+        #expr-input:focus {
+            border-color: #00ff66;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>rxi/fe VM (JavaScript Port)</h1>
+    <div id="terminal">
+        <div class="system">fe: A tiny, embeddable Lisp implementation [JS Port]</div>
+        <div class="system">Type expressions like `(print (+ 1 2))` or `(= rev (fn (l) ...))`</div>
+        <div class="system">--------------------------------------------------</div>
+    </div>
+    
+    <form id="input-form">
+        <span id="prompt">&gt;</span>
+        <input type="text" id="expr-input" autofocus autocomplete="off" spellcheck="false">
+    </form>
+
+    <script>
+        // --- FE VM CORE IMPLEMENTATION ---
+
+        const T_NIL = 0;
+        const T_SYM = 1;
+        const T_NUM = 256;
+        const T_STR = 3;
+        const T_PAIR = 4;
+        const T_FN = 5;
+        const T_MACRO = 6;
+        const T_PRIMITIVE = 7;
+
+        class Cell {
+            constructor(type = T_NIL, value = null) {
+                this.type = type;
+                this.car = null; // or value
+                this.cdr = null; // or next pair
+                this.u = value;  // string, number, or function pointer
+                this.marked = false;
+            }
+        }
+
+        class FeVM {
+            constructor() {
+                this.heapSize = 1024;
+                this.heap = [];
+                for (let i = 0; i < this.heapSize; i++) {
+                    this.heap.push(new Cell());
+                }
+                // Initialize freelist
+                this.freelist = null;
+                for (let i = this.heapSize - 1; i >= 0; i--) {
+                    this.heap[i].cdr = this.freelist;
+                    this.freelist = this.heap[i];
+                }
+
+                this.nil = this.allocCell(T_NIL, null);
+                this.t = this.mkSym("t");
+                this.env = this.allocPair(this.nil, this.nil);
+
+                this.initPrimitives();
+                this.loadStandardLibrary();
+            }
+
+            allocCell(type, u) {
+                if (!this.freelist) {
+                    this.gc();
+                    if (!this.freelist) throw new Error("Out of memory (Heap exhausted)");
+                }
+                let cell = this.freelist;
+                this.freelist = cell.cdr;
+                cell.type = type;
+                cell.u = u;
+                cell.car = this.nil;
+                cell.cdr = this.nil;
+                cell.marked = false;
+                return cell;
+            }
+
+            allocPair(car, cdr) {
+                let cell = this.allocCell(T_PAIR, null);
+                cell.car = car;
+                cell.cdr = cdr;
+                return cell;
+            }
+
+            mkNum(n) { return this.allocCell(T_NUM, n); }
+            mkStr(s) { return this.allocCell(T_STR, s); }
+            mkSym(name) {
+                // Check if symbol exists in environment or global symbols
+                // Simplified: create unique string-backed symbols
+                let cell = this.allocCell(T_SYM, name);
+                return cell;
+            }
+
+            gc() {
+                // Simplified mark & sweep
+                let mark = (cell) => {
+                    if (!cell || cell === this.nil || cell.marked) return;
+                    cell.marked = true;
+                    mark(cell.car);
+                    mark(cell.cdr);
+                    if (cell.type === T_PAIR || cell.type === T_FN || cell.type === T_MACRO) {
+                        mark(cell.u); // environment reference
+                    }
+                };
+
+                mark(this.env);
+                mark(this.nil);
+
+                this.freelist = null;
+                for (let i = 0; i < this.heapSize; i++) {
+                    let cell = this.heap[i];
+                    if (cell.marked) {
+                        cell.marked = false;
+                    } else {
+                        cell.car = null;
+                        cell.cdr = this.freelist;
+                        cell.u = null;
+                        cell.type = T_NIL;
+                        this.freelist = cell;
+                    }
+                }
+            }
+
+            // Parser: string to Lisp S-expression tokens
+            parse(str) {
+                let tokens = str.replace(/;/g, ' ;').replace(/\(/g, ' ( ').replace(/\)/g, ' ) ').trim().split(/\s+/);
+                let idx = 0;
+
+                let parseExpr = () => {
+                    if (idx >= tokens.length) return null;
+                    let tok = tokens[idx++];
+                    if (tok === ';') {
+                        // skip comments
+                        while (idx < tokens.length && tokens[idx] !== '\n') idx++;
+                        return parseExpr();
+                    }
+                    if (tok === '(') {
+                        let head = this.nil;
+                        let tail = this.nil;
+                        while (idx < tokens.length && tokens[idx] !== ')') {
+                            let item = parseExpr();
+                            if (!item) break;
+                            let cell = this.allocPair(item, this.nil);
+                            if (head === this.nil) {
+                                head = cell;
+                                tail = cell;
+                            } else {
+                                tail.cdr = cell;
+                                tail = cell;
+                            }
+                        }
+                        idx++; // skip ')'
+                        return head;
+                    } else if (tok === ')') {
+                        return null;
+                    } else if (tok.startsWith('"') && tok.endsWith('"')) {
+                        return this.mkStr(tok.slice(1, -1));
+                    } else if (!isNaN(tok)) {
+                        return this.mkNum(Number(tok));
+                    } else {
+                        return this.mkSym(tok);
+                    }
+                };
+                return parseExpr();
+            }
+
+            // Evaluator
+            eval(ast, env) {
+                if (!ast || ast === this.nil) return this.nil;
+                
+                if (ast.type === T_SYM) {
+                    // Lookup symbol in env chain
+                    let curr = env;
+                    while (curr && curr !== this.nil) {
+                        let pair = curr.car;
+                        if (pair && pair.car && pair.car.u === ast.u) {
+                            return pair.cdr;
+                        }
+                        curr = curr.cdr;
+                    }
+                    throw new Error(`Unbound symbol: ${ast.u}`);
+                }
+
+                if (ast.type !== T_PAIR) {
+                    return ast; // Self-evaluating (numbers, strings)
+                }
+
+                let op = ast.car;
+                let args = ast.cdr;
+
+                // Special forms
+                if (op.type === T_SYM) {
+                    if (op.u === 'quote') {
+                        return args.car;
+                    }
+                    if (op.u === '=') { // define / bind in current env
+                        let sym = args.car;
+                        let val = this.eval(args.cdr.car, env);
+                        let binding = this.allocPair(sym, val);
+                        env.car = this.allocPair(binding, env.car);
+                        return val;
+                    }
+                    if (op.u === 'if') {
+                        let cond = this.eval(args.car, env);
+                        if (cond !== this.nil) {
+                            return this.eval(args.cdr.car, env);
+                        } else {
+                            return this.eval(args.cdr.cdr.car, env);
+                        }
+                    }
+                    if (op.u === 'fn') {
+                        // returns closure: (fn params body env)
+                        let fnCell = this.allocCell(T_FN, env);
+                        fnCell.car = args.car;    // params
+                        fnCell.cdr = args.cdr.car;// body
+                        return fnCell;
+                    }
+                }
+
+                // Function evaluation
+                let evaluatedOp = this.eval(op, env);
+                
+                if (evaluatedOp.type === T_PRIMITIVE) {
+                    return evaluatedOp.u(args, env);
+                }
+
+                if (evaluatedOp.type === T_FN) {
+                    let params = evaluatedOp.car;
+                    let body = evaluatedOp.cdr;
+                    let closureEnv = evaluatedOp.u;
+
+                    // Build new local environment frame
+                    let localEnv = this.allocPair(this.nil, closureEnv);
+                    let p = params;
+                    let a = args;
+                    while (p !== this.nil && a !== this.nil) {
+                        let val = this.eval(a.car, env);
+                        let binding = this.allocPair(p.car, val);
+                        localEnv.car = this.allocPair(binding, localEnv.car);
+                        p = p.cdr;
+                        a = a.cdr;
+                    }
+                    return this.eval(body, localEnv);
+                }
+
+                throw new Error(`Not a function or primitive`);
+            }
+
+            printCell(cell) {
+                if (!cell || cell === this.nil) return "nil";
+                if (cell.type === T_NUM) return cell.u.toString();
+                if (cell.type === T_STR) return `"${cell.u}"`;
+                if (cell.type === T_SYM) return cell.u;
+                if (cell.type === T_FN || cell.type === T_MACRO) return "#<function>";
+                if (cell.type === T_PRIMITIVE) return "#<native>";
+                
+                if (cell.type === T_PAIR) {
+                    let res = [];
+                    let curr = cell;
+                    while (curr !== this.nil && curr.type === T_PAIR) {
+                        res.push(this.printCell(curr.car));
+                        curr = curr.cdr;
+                    }
+                    if (curr !== this.nil) {
+                        res.push(".", this.printCell(curr));
+                    }
+                    return `(${res.join(" ")})`;
+                }
+                return "?";
+            }
+
+            initPrimitives() {
+                let addPrim = (name, fn) => {
+                    let prim = this.allocCell(T_PRIMITIVE, fn);
+                    let binding = this.allocPair(this.mkSym(name), prim);
+                    this.env.car = this.allocPair(binding, this.env.car);
+                };
+
+                addPrim('+', (args, env) => {
+                    let sum = 0;
+                    let curr = args;
+                    while (curr !== this.nil) {
+                        sum += this.eval(curr.car, env).u;
+                        curr = curr.cdr;
+                    }
+                    return this.mkNum(sum);
+                });
+
+                addPrim('-', (args, env) => {
+                    let a = this.eval(args.car, env).u;
+                    let b = this.eval(args.cdr.car, env).u;
+                    return this.mkNum(a - b);
+                });
+
+                addPrim('*', (args, env) => {
+                    let prod = 1;
+                    let curr = args;
+                    while (curr !== this.nil) {
+                        prod *= this.eval(curr.car, env).u;
+                        curr = curr.cdr;
+                    }
+                    return this.mkNum(prod);
+                });
+
+                addPrim('car', (args, env) => {
+                    let lst = this.eval(args.car, env);
+                    return lst.car;
+                });
+
+                addPrim('cdr', (args, env) => {
+                    let lst = this.eval(args.car, env);
+                    return lst.cdr;
+                });
+
+                addPrim('cons', (args, env) => {
+                    let a = this.eval(args.car, env);
+                    let b = this.eval(args.cdr.car, env);
+                    return this.allocPair(a, b);
+                });
+
+                addPrim('print', (args, env) => {
+                    let val = this.eval(args.car, env);
+                    appendOutput(this.printCell(val));
+                    return val;
+                });
+            }
+
+            loadStandardLibrary() {
+                // Pre-load standard definitions if needed
+            }
+        }
+
+        // --- UI INTERACTION ---
+
+        const vm = new FeVM();
+        const terminal = document.getElementById('terminal');
+        const exprInput = document.getElementById('expr-input');
+        const inputForm = document.getElementById('input-form');
+
+        function appendOutput(text, isError = false) {
+            const div = document.createElement('div');
+            div.className = isError ? 'output-line error' : 'output-line';
+            div.textContent = text;
+            terminal.appendChild(div);
+            terminal.scrollTop = terminal.scrollHeight;
+        }
+
+        inputForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const code = exprInput.value.trim();
+            if (!code) return;
+
+            appendOutput(`> ${code}`);
+            exprInput.value = '';
+
+            try {
+                const ast = vm.parse(code);
+                const result = vm.eval(ast, vm.env);
+                appendOutput(vm.printCell(result));
+            } catch (err) {
+                appendOutput(`Error: ${err.message}`, true);
+            }
+        });
+    </script>
+</body>
+</html>

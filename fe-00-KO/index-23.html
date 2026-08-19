@@ -1,0 +1,769 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Pantasya Fe IDE</title>
+    <style>
+        :root {
+            --bg: #0b0c10;
+            --panel: #1f2833;
+            --text: #c5c6c7;
+            --accent: #66fcf1;
+            --highlight: #45a29e;
+            --danger: #ef7d57;
+        }
+        body {
+            background: var(--bg);
+            color: var(--text);
+            font-family: 'Courier New', Courier, monospace;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            margin: 0;
+            min-height: 100vh;
+            padding: 10px;
+            box-sizing: border-box;
+        }
+        .container {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 15px;
+            max-width: 900px;
+            width: 100%;
+            background: var(--panel);
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            box-sizing: border-box;
+        }
+        .header {
+            width: 100%;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 2px solid var(--highlight);
+            padding-bottom: 8px;
+            margin-bottom: 5px;
+        }
+        .header h1 {
+            margin: 0;
+            font-size: 18px;
+            color: var(--accent);
+            letter-spacing: 1px;
+        }
+        .header span {
+            font-size: 12px;
+            color: var(--text);
+            opacity: 0.7;
+        }
+        .editor-pane, .viewport-pane {
+            display: flex;
+            flex-direction: column;
+            flex: 1 1 350px;
+        }
+        .viewport-pane {
+            align-items: center;
+        }
+        textarea {
+            background: #0b0c10;
+            color: var(--accent);
+            border: 2px solid var(--highlight);
+            border-radius: 4px;
+            padding: 10px;
+            font-family: monospace;
+            font-size: 13px;
+            resize: vertical;
+            min-height: 400px;
+            flex-grow: 1;
+            outline: none;
+            box-sizing: border-box;
+        }
+        canvas {
+            width: 100%;
+            max-width: 512px;
+            height: auto;
+            aspect-ratio: 1 / 1;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+            border: 4px solid var(--highlight);
+            background: #1a1c2c;
+            box-shadow: 0 0 15px rgba(102, 252, 241, 0.2);
+            box-sizing: border-box;
+            cursor: pointer;
+            outline: none;
+        }
+        canvas.captured {
+            border-color: var(--accent);
+            box-shadow: 0 0 20px rgba(102, 252, 241, 0.6);
+            cursor: none;
+        }
+        .canvas-status {
+            margin-top: 8px;
+            background: #0b0c10;
+            color: var(--text);
+            padding: 6px 10px;
+            font-size: 12px;
+            border-radius: 4px;
+            border: 1px solid var(--highlight);
+            text-align: center;
+            width: 100%;
+            max-width: 512px;
+            box-sizing: border-box;
+        }
+        .canvas-status.error {
+            background: #2a0c0c;
+            color: var(--danger);
+            border-color: var(--danger);
+        }
+        .toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-top: 10px;
+        }
+        button, label.btn {
+            background: var(--highlight);
+            color: var(--bg);
+            border: none;
+            padding: 8px 14px;
+            font-family: monospace;
+            font-weight: bold;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: 0.2s;
+            text-align: center;
+            flex: 1;
+        }
+        button:hover, label.btn:hover {
+            background: var(--accent);
+        }
+        button.running {
+            background: var(--danger);
+            color: #fff;
+        }
+        button.running:hover {
+            background: #ff5533;
+        }
+        input[type="file"] { display: none; }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <div class="header">
+            <h1>Pantasya Fe IDE</h1>
+            <span>v2.50 (Time & Clock API)</span>
+        </div>
+
+        <div class="editor-pane">
+            <textarea id="code-input" spellcheck="false">
+#!/usr/env/pantasya-fe
+
+(fn setup ()
+  (srand 42)
+  (= screen-w 128)
+  (= screen-h 128)
+  (= px 48)
+  (= py 118)
+  (= pw 28)
+  (= ph 4)
+  (= bx (+ px 14))
+  (= by (- py 2))
+  (= bdx 0)
+  (= bdy 0)
+  (= ball-speed 120)
+  (= bricks (list 1 1 1 1 1 1 1 1 1 1 1 1))
+  (= started 0)
+  (= over 0)
+  (= score 0))
+
+(fn update (dt)
+  (if (= over 1)
+    (if (mouse-btn-pressed 0)
+      (block
+        (= over 0)
+        (= started 0)
+        (= px 48)
+        (= bx (+ px 14))
+        (= by (- py 2))
+        (= bdx 0)
+        (= bdy 0)
+        (= score 0)
+        (= i 0)
+        (while (< i (len bricks))
+          (block
+            (set bricks i 1)
+            (= i (+ i 1))
+          )
+        )
+      )
+    )
+    else 
+    (block
+      (= px (clamp (- mouse-x 14) 2 98))
+    )
+  )
+
+  (if (= over 0)
+    (if (= started 0)
+      (block
+        (= bx (+ px 14))
+        (= by (- py 2))
+        (if (mouse-btn-pressed 0)
+          (block
+            (= started 1)
+            (= bdx 0.707)
+            (= bdy -0.707)
+          )
+        )
+      )
+    )
+  )
+
+  (if (= over 0)
+    (if (= started 1)
+      (block
+        (= bx (+ bx (* bdx (* ball-speed dt))))
+        (= by (+ by (* bdy (* ball-speed dt))))
+
+        (if (< bx 3) (block (= bdx 0.707) (= bx 3.1)))
+        (if (> bx 125) (block (= bdx -0.707) (= bx 124.9)))
+        (if (< by 3) (block (= bdy 0.707) (= by 3.1)))
+        (if (> by 126) (= over 1))
+
+        (if (and (>= by 116) (<= by 118))
+          (if (and (> bdy 0) (>= bx px) (<= bx (+ px 28)))
+            (block (= bdy -0.707) (= by 115.9))
+          )
+        )
+
+        (= total-alive 0)
+        (= i 0)
+        (while (< i (len bricks))
+          (block
+            (= total-alive (+ total-alive (get bricks i)))
+            (= i (+ i 1))
+          )
+        )
+
+        (if (= total-alive 0)
+          (block
+            (= i 0)
+            (while (< i (len bricks))
+              (block
+                (set bricks i 1)
+                (= i (+ i 1))
+              )
+            )
+            (= started 0)
+            (= bx (+ px 14))
+            (= by (- py 2))
+            (= bdx 0)
+            (= bdy 0)
+            (= score (+ score 10))
+          )
+        )
+      )
+    )
+  )
+)
+
+(fn draw ()
+  (cls 0)
+  (rect 0 0 128 128 8)
+  (frect px py pw ph 11)
+  (fcirc bx by 2 12)
+  
+  ;; Score Display
+  (text "SCORE:" 4 4 12)
+  (text score 54 4 12)
+  
+  ;; Show current system hour and minute in top right
+  (text hour 88 4 11)
+  (text ":" 112 4 11)
+  (text minute 120 4 11)
+)
+            </textarea>
+            <div class="toolbar">
+                <button id="run-stop-btn">RUN</button>
+                <button id="download-btn">SAVE</button>
+                <label for="upload-file" class="btn">LOAD</label>
+                <input type="file" id="upload-file" accept=".lsp,.txt,.fe">
+            </div>
+        </div>
+
+        <div class="viewport-pane">
+            <canvas id="screen" width="128" height="128" tabindex="0"></canvas>
+            <div id="status-overlay" class="canvas-status">Click canvas to focus & capture inputs</div>
+        </div>
+    </div>
+
+    <script>
+        const SWEETIE_16 = [
+            0x1a1c2c, 0x5d275d, 0xb13e53, 0xef7d57,
+            0xffcd75, 0xa7f070, 0x38b764, 0x257179,
+            0x29366f, 0x3b5dc9, 0x41a6f6, 0x73eff7,
+            0xf4f4f4, 0x94b0c2, 0x566c86, 0x333c57
+        ];
+        const FB_W = 128, FB_H = 128;
+        const framebuffer = new Uint8Array(FB_W * FB_H);
+
+        const canvas = document.getElementById('screen');
+        const statusOverlay = document.getElementById('status-overlay');
+        const codeInput = document.getElementById('code-input');
+        const ctx = canvas.getContext('2d');
+        const imgData = ctx.createImageData(FB_W, FB_H);
+        const buf32 = new Uint32Array(imgData.data.buffer);
+        const pal32 = SWEETIE_16.map(hex => 0xFF000000 | ((hex & 0xFF) << 16) | (hex & 0xFF00) | ((hex & 0xFF0000) >> 16));
+
+        let isRunning = false;
+        let animationFrameId = null;
+        let frameCount = 0;
+        let lastFrameTimestamp = 0;
+        let engineStartTime = 0;
+
+        let activeKeys = {};
+        let prevKeys = {};
+        let activeMouseButtons = {};
+        let prevMouseButtons = {};
+        let stateMouseX = 64;
+        let stateMouseY = 64;
+        let isCaptured = false;
+
+        let vmVariables = {};
+        let functions = {};
+        let functionArgs = {};
+        let prngSeed = 12345;
+
+        const runStopBtn = document.getElementById('run-stop-btn');
+
+        const DOS_FONT = {
+            'A': [0x18,0x24,0x42,0x42,0x7e,0x42,0x42,0x00], 'B': [0x7c,0x42,0x42,0x7c,0x42,0x42,0x7c,0x00],
+            'C': [0x3c,0x42,0x40,0x40,0x40,0x42,0x3c,0x00], 'D': [0x78,0x44,0x42,0x42,0x42,0x44,0x78,0x00],
+            'E': [0x7e,0x40,0x40,0x7c,0x40,0x40,0x7e,0x00], 'F': [0x7e,0x40,0x40,0x7c,0x40,0x40,0x40,0x00],
+            'G': [0x3c,0x42,0x40,0x4e,0x42,0x42,0x3c,0x00], 'H': [0x42,0x42,0x42,0x7e,0x42,0x42,0x42,0x00],
+            'I': [0x3e,0x08,0x08,0x08,0x08,0x08,0x3e,0x00], 'J': [0x1e,0x04,0x04,0x04,0x44,0x44,0x38,0x00],
+            'K': [0x42,0x44,0x48,0x50,0x48,0x44,0x42,0x00], 'L': [0x40,0x40,0x40,0x40,0x40,0x40,0x7e,0x00],
+            'M': [0x41,0x63,0x55,0x49,0x41,0x41,0x41,0x00], 'N': [0x42,0x62,0x52,0x4a,0x46,0x42,0x42,0x00],
+            'O': [0x3c,0x42,0x42,0x42,0x42,0x42,0x3c,0x00], 'P': [0x7c,0x42,0x42,0x7c,0x40,0x40,0x40,0x00],
+            'Q': [0x3c,0x42,0x42,0x42,0x52,0x4a,0x3c,0x00], 'R': [0x7c,0x42,0x42,0x7c,0x48,0x44,0x42,0x00],
+            'S': [0x3c,0x42,0x40,0x3c,0x02,0x42,0x3c,0x00], 'T': [0xfe,0x10,0x10,0x10,0x10,0x10,0x10,0x00],
+            'U': [0x42,0x42,0x42,0x42,0x42,0x42,0x3c,0x00], 'V': [0x42,0x42,0x42,0x42,0x24,0x24,0x18,0x00],
+            'W': [0x41,0x41,0x41,0x49,0x55,0x63,0x41,0x00], 'X': [0x42,0x24,0x18,0x18,0x24,0x42,0x42,0x00],
+            'Y': [0x42,0x24,0x18,0x10,0x10,0x10,0x10,0x00], 'Z': [0x7e,0x02,0x04,0x08,0x10,0x20,0x7e,0x00],
+            '0': [0x3c,0x46,0x4a,0x52,0x62,0x42,0x3c,0x00], '1': [0x18,0x28,0x08,0x08,0x08,0x08,0x3e,0x00],
+            '2': [0x3c,0x42,0x02,0x3c,0x40,0x40,0x7e,0x00], '3': [0x3c,0x42,0x02,0x1c,0x02,0x42,0x3c,0x00],
+            '4': [0x22,0x22,0x22,0x7e,0x02,0x02,0x02,0x00], '5': [0x7e,0x40,0x40,0x3c,0x02,0x42,0x3c,0x00],
+            '6': [0x3c,0x40,0x40,0x7c,0x42,0x42,0x3c,0x00], '7': [0x7e,0x02,0x04,0x08,0x10,0x20,0x40,0x00],
+            '8': [0x3c,0x42,0x42,0x3c,0x42,0x42,0x3c,0x00], '9': [0x3c,0x42,0x42,0x3e,0x02,0x02,0x3c,0x00],
+            ':': [0x00,0x18,0x18,0x00,0x18,0x18,0x00,0x00], ' ': [0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00]
+        };
+
+        function drawText(textStr, x, y, c) {
+            textStr = String(textStr).toUpperCase();
+            let cursorX = Math.floor(x);
+            let cursorY = Math.floor(y);
+            for (let i = 0; i < textStr.length; i++) {
+                const charGlyph = DOS_FONT[textStr[i]] || DOS_FONT[' '];
+                for (let row = 0; row < 8; row++) {
+                    const rowBits = charGlyph[row];
+                    for (let col = 0; col < 8; col++) {
+                        if ((rowBits & (1 << (7 - col))) !== 0) {
+                            pset(cursorX + col, cursorY + row, c);
+                        }
+                    }
+                }
+                cursorX += 8;
+            }
+        }
+
+        codeInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Tab') {
+                e.preventDefault();
+                const start = codeInput.selectionStart;
+                const end = codeInput.selectionEnd;
+                codeInput.value = codeInput.value.substring(0, start) + '  ' + codeInput.value.substring(end);
+                codeInput.selectionStart = codeInput.selectionEnd = start + 2;
+            }
+        });
+
+        canvas.addEventListener('click', async () => {
+            canvas.focus();
+            try {
+                if (!document.pointerLockElement) await canvas.requestPointerLock();
+            } catch (err) { console.warn(err); }
+        });
+
+        document.addEventListener('pointerlockchange', () => {
+            if (document.pointerLockElement === canvas) {
+                isCaptured = true;
+                canvas.classList.add('captured');
+                statusOverlay.className = "canvas-status";
+                statusOverlay.textContent = "Captured (Press ESC to release)";
+                statusOverlay.style.color = "var(--accent)";
+            } else {
+                if (isRunning) releaseCapture();
+            }
+        });
+
+        function releaseCapture() {
+            if (document.pointerLockElement === canvas) document.exitPointerLock();
+            isCaptured = false;
+            activeKeys = {};
+            activeMouseButtons = {};
+            canvas.classList.remove('captured');
+            if (!statusOverlay.classList.contains('error')) {
+                statusOverlay.textContent = "Click canvas to focus & capture inputs";
+                statusOverlay.style.color = "var(--text)";
+            }
+        }
+
+        document.addEventListener('mousemove', (e) => {
+            if (!isCaptured) return;
+            stateMouseX += e.movementX;
+            stateMouseY += e.movementY;
+            stateMouseX = Math.max(0, Math.min(FB_W - 1, stateMouseX));
+            stateMouseY = Math.max(0, Math.min(FB_H - 1, stateMouseY));
+        });
+
+        canvas.addEventListener('mousedown', (e) => { if (isCaptured) activeMouseButtons[e.button] = true; });
+        canvas.addEventListener('mouseup', (e) => { if (isCaptured) activeMouseButtons[e.button] = false; });
+        window.addEventListener('keydown', (e) => { if (isCaptured) activeKeys[e.key] = true; });
+        window.addEventListener('keyup', (e) => { if (isCaptured) activeKeys[e.key] = false; });
+
+        function pset(x, y, c) {
+            x = Math.floor(x); y = Math.floor(y);
+            if (x < 0 || x >= FB_W || y < 0 || y >= FB_H) return false;
+            framebuffer[y * FB_W + x] = c & 15;
+            return true;
+        }
+
+        function pget(x, y) {
+            x = Math.floor(x); y = Math.floor(y);
+            if (x < 0 || x >= FB_W || y < 0 || y >= FB_H) return false;
+            return framebuffer[y * FB_W + x];
+        }
+
+        function drawLine(x0, y0, x1, y1, c) {
+            x0 = Math.floor(x0); y0 = Math.floor(y0);
+            x1 = Math.floor(x1); y1 = Math.floor(y1);
+            const dx = Math.abs(x1 - x0), dy = Math.abs(y1 - y0);
+            const sx = (x0 < x1) ? 1 : -1, sy = (y0 < y1) ? 1 : -1;
+            let err = dx - dy;
+            while (true) {
+                pset(x0, y0, c);
+                if (x0 === x1 && y0 === y1) break;
+                const e2 = 2 * err;
+                if (e2 > -dy) { err -= dy; x0 += sx; }
+                if (e2 < dx) { err += dx; y0 += sy; }
+            }
+        }
+
+        function drawRect(x, y, w, h, c) {
+            x = Math.floor(x); y = Math.floor(y); w = Math.floor(w); h = Math.floor(h);
+            drawLine(x, y, x + w, y, c);
+            drawLine(x + w, y, x + w, y + h, c);
+            drawLine(x + w, y + h, x, y + h, c);
+            drawLine(x, y + h, x, y, c);
+        }
+
+        function fillRect(x, y, w, h, c) {
+            x = Math.floor(x); y = Math.floor(y); w = Math.floor(w); h = Math.floor(h);
+            for (let py = y; py < y + h; py++) {
+                for (let px = x; px < x + w; px++) pset(px, py, c);
+            }
+        }
+
+        function fillCirc(xc, yc, r, c) {
+            xc = Math.floor(xc); yc = Math.floor(yc); r = Math.floor(r);
+            for (let dy = -r; dy <= r; dy++) {
+                for (let dx = -r; dx <= r; dx++) {
+                    if (dx * dx + dy * dy <= r * r) pset(xc + dx, yc + dy, c);
+                }
+            }
+        }
+
+        function parseCodeBlocks(source) {
+            functions = {}; functionArgs = {}; vmVariables = {};
+            let cleanSource = source.replace(/#\|[\s\S]*?\|#/g, '');
+            const cleanLines = cleanSource.split('\n').map(l => {
+                const trimmed = l.trim();
+                if (trimmed.startsWith('#!')) return '';
+                const idx = l.indexOf(';;');
+                return idx !== -1 ? l.substring(0, idx) : l;
+            }).join('\n');
+
+            const regex = /\(fn\s+([^\s]+)\s*\(([^)]*)\)\s*([\s\S]*?)\)(?=\s*\(fn|\s*$)/g;
+            let match;
+            while ((match = regex.exec(cleanLines)) !== null) {
+                functions[match[1]] = parseStatements(match[3]);
+                functionArgs[match[1]] = match[2].trim() ? match[2].trim().split(/\s+/) : [];
+            }
+        }
+
+        function parseStatements(str) {
+            const statements = [];
+            let current = "", depth = 0;
+            for (let i = 0; i < str.length; i++) {
+                let char = str[i];
+                if (char === '(') depth++;
+                if (char === ')') depth--;
+                current += char;
+                if (depth === 0 && current.trim().length > 0) {
+                    statements.push(current.trim());
+                    current = "";
+                }
+            }
+            return statements;
+        }
+
+        function executeStatements(statements, context) {
+            for (let stmt of statements) evaluateStatement(stmt, context);
+        }
+
+        function evaluateStatement(stmt, context) {
+            stmt = stmt.trim();
+            if (!stmt.startsWith("(") || !stmt.endsWith(")")) return;
+            const inner = stmt.substring(1, stmt.length - 1).trim();
+            const parts = parseTokens(inner);
+            if (parts.length === 0) return;
+
+            const op = parts[0];
+            if (op === "=") {
+                vmVariables[parts[1]] = evaluateExpression(parts.slice(2).join(" "), context);
+            } else if (op === "srand") {
+                prngSeed = Math.floor(evaluateExpression(parts.slice(1).join(" "), context));
+            } else if (op === "print") {
+                console.log(...parts.slice(1).map(arg => evaluateExpression(arg, context)));
+            } else if (op === "if") {
+                let elseIndex = parts.indexOf("else");
+                if (elseIndex !== -1) {
+                    if (evaluateExpression(parts[1], context)) {
+                        evaluateStatement(parts.slice(2, elseIndex).join(" "), context);
+                    } else {
+                        evaluateStatement(parts.slice(elseIndex + 1).join(" "), context);
+                    }
+                } else {
+                    if (evaluateExpression(parts[1], context)) {
+                        evaluateStatement(parts.slice(2).join(" "), context);
+                    }
+                }
+            } else if (op === "block") {
+                for (let i = 1; i < parts.length; i++) evaluateStatement(parts[i], context);
+            } else if (op === "while") {
+                let iterations = 0;
+                while (evaluateExpression(parts[1], context)) {
+                    for (let s of parts.slice(2)) evaluateStatement(s, context);
+                    if (++iterations > 10000) break;
+                }
+            } else if (op === "cls") {
+                framebuffer.fill((parts.length > 1 ? evaluateExpression(parts[1], context) : 0) & 15);
+            } else if (op === "rect") {
+                const a = parts.slice(1).map(arg => evaluateExpression(arg, context));
+                drawRect(a[0], a[1], a[2], a[3], a[4]);
+            } else if (op === "frect") {
+                const a = parts.slice(1).map(arg => evaluateExpression(arg, context));
+                fillRect(a[0], a[1], a[2], a[3], a[4]);
+            } else if (op === "fcirc") {
+                const a = parts.slice(1).map(arg => evaluateExpression(arg, context));
+                fillCirc(a[0], a[1], a[2], a[3]);
+            } else if (op === "text") {
+                const a = parts.slice(1).map(arg => evaluateExpression(arg, context));
+                drawText(a[0], a[1], a[2], a[3]);
+            }
+        }
+
+        function evaluateExpression(expr, context) {
+            expr = expr.trim();
+            if (!isNaN(expr)) return parseFloat(expr);
+            if (context && context[expr] !== undefined) return context[expr];
+            if (vmVariables[expr] !== undefined) return vmVariables[expr];
+            
+            // System Time & Clock Bindings
+            const now = new Date();
+            if (expr === "timestamp") return Date.now();
+            if (expr === "clock") return (performance.now() - engineStartTime) / 1000.0;
+            if (expr === "year") return now.getFullYear();
+            if (expr === "month") return now.getMonth() + 1;
+            if (expr === "day") return now.getDate();
+            if (expr === "week") return now.getDay(); // 0 (Sunday) to 6 (Saturday)
+            if (expr === "hour") return now.getHours();
+            if (expr === "minute") return now.getMinutes();
+            if (expr === "second") return now.getSeconds();
+
+            if (expr === "mouse-x") return stateMouseX;
+            if (expr === "mouse-y") return stateMouseY;
+            if (expr === "true" || expr === "t") return true;
+            if (expr === "false" || expr === "nil") return false;
+            if (expr.startsWith('"') && expr.endsWith('"')) return expr.slice(1, -1);
+
+            if (expr.startsWith("(") && expr.endsWith(")")) {
+                const inner = expr.substring(1, expr.length - 1).trim();
+                const parts = parseTokens(inner);
+                const op = parts[0];
+                const args = parts.slice(1).map(arg => evaluateExpression(arg, context));
+
+                // Input Queries
+                if (op === "key") return isCaptured ? !!activeKeys[args[0]] : false;
+                if (op === "key-pressed") return isCaptured ? (!!activeKeys[args[0]] && !prevKeys[args[0]]) : false;
+                if (op === "key-released") return isCaptured ? (!activeKeys[args[0]] && !!prevKeys[args[0]]) : false;
+                if (op === "mouse-btn") return isCaptured ? !!activeMouseButtons[args[0] || 0] : false;
+                if (op === "mouse-btn-pressed") {
+                    const b = args[0] || 0;
+                    return isCaptured ? (!!activeMouseButtons[b] && !prevMouseButtons[b]) : false;
+                }
+
+                // Math Suite
+                if (op === "+") return args.reduce((a, b) => a + b, 0);
+                if (op === "-") return args.reduce((a, b) => a - b);
+                if (op === "*") return args.reduce((a, b) => a * b, 1);
+                if (op === "/") return args[0] / args[1];
+                if (op === "mod") return args[0] % args[1];
+                if (op === "sqrt") return Math.sqrt(args[0]);
+                if (op === "sin") return Math.sin(args[0]);
+                if (op === "cos") return Math.cos(args[0]);
+                if (op === "pow") return Math.pow(args[0], args[1]);
+                if (op === "exp") return Math.exp(args[0]);
+                if (op === "log") return Math.log(args[0]);
+                if (op === "clamp") return Math.max(args[1], Math.min(args[2], args[0]));
+                if (op === "lerp") return args[0] + (args[1] - args[0]) * args[2];
+                if (op === "floor") return Math.floor(args[0]);
+                if (op === "abs") return Math.abs(args[0]);
+
+                // Safe List Access
+                if (op === "list") return args;
+                if (op === "len") return Array.isArray(args[0]) ? args[0].length : 0;
+                if (op === "get") {
+                    if (!Array.isArray(args[0])) return 0;
+                    const idx = Math.floor(args[1]);
+                    if (idx < 0 || idx >= args[0].length) {
+                        console.warn(`[Pantasya Fe VM] Index out of bounds in 'get': index ${idx}, length ${args[0].length}`);
+                        return 0;
+                    }
+                    return args[0][idx];
+                }
+                if (op === "set") {
+                    if (!Array.isArray(args[0])) return false;
+                    const idx = Math.floor(args[1]);
+                    if (idx < 0 || idx >= args[0].length) {
+                        console.warn(`[Pantasya Fe VM] Index out of bounds in 'set': index ${idx}, length ${args[0].length}`);
+                        return false;
+                    }
+                    args[0][idx] = args[2];
+                    return args[2];
+                }
+
+                // Logic & Comparisons
+                if (op === "and") return args.every(Boolean);
+                if (op === "or") return args.some(Boolean);
+                if (op === "not") return !args[0];
+                if (op === "=") return args.every((v, i, arr) => String(v) === String(arr[0]));
+                if (op === "<") return args[0] < args[1];
+                if (op === ">") return args[0] > args[1];
+                if (op === "<=") return args[0] <= args[1];
+                if (op === ">=") return args[0] >= args[1];
+            }
+            return 0;
+        }
+
+        function parseTokens(str) {
+            const tokens = [];
+            let current = "", depth = 0, inString = false;
+            for (let i = 0; i < str.length; i++) {
+                let char = str[i];
+                if (char === '"') inString = !inString;
+                if (!inString) {
+                    if (char === '(') depth++;
+                    if (char === ')') depth--;
+                }
+                if (char === ' ' && depth === 0 && !inString) {
+                    if (current.trim().length > 0) tokens.push(current.trim());
+                    current = "";
+                } else {
+                    current += char;
+                }
+            }
+            if (current.trim().length > 0) tokens.push(current.trim());
+            return tokens;
+        }
+
+        function runLoop(timestamp) {
+            if (!isRunning) return;
+
+            let dt = (timestamp - lastFrameTimestamp) / 1000.0;
+            if (dt > 0.1) dt = 0.016;
+            lastFrameTimestamp = timestamp;
+            frameCount++;
+
+            try {
+                vmVariables['mouse-x'] = stateMouseX;
+                vmVariables['mouse-y'] = stateMouseY;
+                vmVariables['frame'] = frameCount;
+
+                if (functions['update']) {
+                    let frameContext = {};
+                    const uArgs = functionArgs['update'] || [];
+                    if (uArgs.length > 0 && uArgs[0] === 'dt') frameContext['dt'] = dt;
+                    executeStatements(functions['update'], frameContext);
+                }
+
+                if (functions['draw']) executeStatements(functions['draw'], {});
+            } catch (err) {
+                console.error(`[Pantasya Fe IDE] Error: ${err.message}`);
+                stopExecution();
+                statusOverlay.className = "canvas-status error";
+                statusOverlay.textContent = `Runtime Error: ${err.message}`;
+                return;
+            }
+
+            prevKeys = { ...activeKeys };
+            prevMouseButtons = { ...activeMouseButtons };
+
+            for (let i = 0; i < framebuffer.length; i++) buf32[i] = pal32[framebuffer[i]];
+            ctx.putImageData(imgData, 0, 0);
+
+            animationFrameId = requestAnimationFrame(runLoop);
+        }
+
+        function rebootVMAndRun() {
+            stopExecution();
+            framebuffer.fill(0);
+            frameCount = 0;
+            engineStartTime = performance.now();
+            statusOverlay.className = "canvas-status";
+            statusOverlay.textContent = "Click canvas to focus & capture inputs";
+            statusOverlay.style.color = "var(--text)";
+
+            parseCodeBlocks(codeInput.value);
+            vmVariables['frame'] = 0;
+
+            if (functions['setup']) executeStatements(functions['setup'], {});
+
+            isRunning = true;
+            lastFrameTimestamp = performance.now();
+            runStopBtn.textContent = "STOP";
+            runStopBtn.classList.add("running");
+            animationFrameId = requestAnimationFrame(runLoop);
+        }
+
+        function stopExecution() {
+            if (!isRunning) return;
+            isRunning = false;
+            releaseCapture();
+            if (animationFrameId) cancelAnimationFrame(animationFrameId);
+            runStopBtn.textContent = "RUN";
+            runStopBtn.classList.remove("running");
+        }
+
+        runStopBtn.addEventListener('click', () => { if (isRunning) stopExecution(); else rebootVMAndRun(); });
+
+        document.getElementById('download-btn').addEventListener('click', () => {
+            const blob = new Blob([codeInput.value], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url; a.download = 'script.fe'; a.click();
+            URL.revokeObjectURL(url);
+        });
+    </script>
+</body>
+</html>

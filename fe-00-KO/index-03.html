@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Pantasya Fe IDE</title>
+    <style>
+        :root {
+            --bg: #0b0c10;
+            --panel: #1f2833;
+            --text: #c5c6c7;
+            --accent: #66fcf1;
+            --highlight: #45a29e;
+            --danger: #ef7d57;
+        }
+        body {
+            background: var(--bg);
+            color: var(--text);
+            font-family: 'Courier New', Courier, monospace;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            margin: 0;
+            min-height: 100vh;
+            padding: 10px;
+            box-sizing: border-box;
+        }
+        .container {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 15px;
+            max-width: 900px;
+            width: 100%;
+            background: var(--panel);
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            box-sizing: border-box;
+        }
+        .header {
+            width: 100%;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 2px solid var(--highlight);
+            padding-bottom: 8px;
+            margin-bottom: 5px;
+        }
+        .header h1 {
+            margin: 0;
+            font-size: 18px;
+            color: var(--accent);
+            letter-spacing: 1px;
+        }
+        .header span {
+            font-size: 12px;
+            color: var(--text);
+            opacity: 0.7;
+        }
+        .editor-pane, .viewport-pane {
+            display: flex;
+            flex-direction: column;
+            flex: 1 1 350px;
+        }
+        .viewport-pane {
+            align-items: center;
+        }
+        textarea {
+            background: #0b0c10;
+            color: var(--accent);
+            border: 2px solid var(--highlight);
+            border-radius: 4px;
+            padding: 10px;
+            font-family: monospace;
+            font-size: 13px;
+            resize: vertical;
+            min-height: 200px;
+            flex-grow: 1;
+            outline: none;
+            box-sizing: border-box;
+        }
+        canvas {
+            width: 100%;
+            max-width: 512px;
+            height: auto;
+            aspect-ratio: 1 / 1;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+            border: 4px solid var(--highlight);
+            background: #1a1c2c;
+            box-shadow: 0 0 15px rgba(102, 252, 241, 0.2);
+            box-sizing: border-box;
+            cursor: pointer;
+            outline: none;
+        }
+        canvas.captured {
+            border-color: var(--accent);
+            box-shadow: 0 0 20px rgba(102, 252, 241, 0.6);
+            cursor: none;
+        }
+        .canvas-status {
+            margin-top: 8px;
+            background: #0b0c10;
+            color: var(--text);
+            padding: 6px 10px;
+            font-size: 12px;
+            border-radius: 4px;
+            border: 1px solid var(--highlight);
+            text-align: center;
+            width: 100%;
+            max-width: 512px;
+            box-sizing: border-box;
+        }
+        .toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-top: 10px;
+        }
+        button, label.btn {
+            background: var(--highlight);
+            color: var(--bg);
+            border: none;
+            padding: 8px 14px;
+            font-family: monospace;
+            font-weight: bold;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: 0.2s;
+            text-align: center;
+            flex: 1;
+        }
+        button:hover, label.btn:hover {
+            background: var(--accent);
+        }
+        button.running {
+            background: var(--danger);
+            color: #fff;
+        }
+        button.running:hover {
+            background: #ff5533;
+        }
+        input[type="file"] { display: none; }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <div class="header">
+            <h1>Pantasya Fe IDE</h1>
+            <span>v1.5 (Delta-Time Support)</span>
+        </div>
+
+        <div class="editor-pane">
+            <textarea id="code-input" spellcheck="false">#!/usr/bin/env pantasya-fe
+
+#| 
+  Random Pixel Art with LCG & Delta-Time
+  --------------------------------------
+  update(dt) receives delta time in seconds, 
+  allowing framerate-independent speed scaling.
+|#
+
+(fn setup ()
+  (= lcg-seed time)
+  (= screen-w 128)
+  (= screen-h 128))
+
+(fn update (dt)
+  ;; Seed modifications driven smoothly via delta time factor
+  (= lcg-seed (mod (+ (* lcg-seed 1103515245) 12345) 2147483647))
+  (= rand-x (mod (floor lcg-seed) screen-w))
+  
+  (= lcg-seed (mod (+ (* lcg-seed 1103515245) 12345) 2147483647))
+  (= rand-y (mod (floor lcg-seed) screen-h))
+  
+  (= lcg-seed (mod (+ (* lcg-seed 1103515245) 12345) 2147483647))
+  (= rand-color (mod (floor lcg-seed) 16)))
+
+(fn draw ()
+  (pset rand-x rand-y rand-color))
+</textarea>
+            <div class="toolbar">
+                <button id="run-stop-btn">RUN</button>
+                <button id="download-btn">SAVE</button>
+                <label for="upload-file" class="btn">LOAD</label>
+                <input type="file" id="upload-file" accept=".lsp,.txt,.fe">
+            </div>
+        </div>
+
+        <div class="viewport-pane">
+            <canvas id="screen" width="128" height="128" tabindex="0"></canvas>
+            <div id="status-overlay" class="canvas-status">Click canvas to focus & capture inputs</div>
+        </div>
+    </div>
+
+    <script>
+        const SWEETIE_16 = [
+            0x1a1c2c, 0x5d275d, 0xb13e53, 0xef7d57,
+            0xffcd75, 0xa7f070, 0x38b764, 0x257179,
+            0x29366f, 0x3b5dc9, 0x41a6f6, 0x73eff7,
+            0xf4f4f4, 0x94b0c2, 0x566c86, 0x333c57
+        ];
+        const FB_W = 128, FB_H = 128;
+        const framebuffer = new Uint8Array(FB_W * FB_H);
+
+        const canvas = document.getElementById('screen');
+        const statusOverlay = document.getElementById('status-overlay');
+        const codeInput = document.getElementById('code-input');
+        const ctx = canvas.getContext('2d');
+        const imgData = ctx.createImageData(FB_W, FB_H);
+        const buf32 = new Uint32Array(imgData.data.buffer);
+        const pal32 = SWEETIE_16.map(hex => 0xFF000000 | ((hex & 0xFF) << 16) | (hex & 0xFF00) | ((hex & 0xFF0000) >> 16));
+
+        let isRunning = false;
+        let animationFrameId = null;
+        let frameCount = 0;
+
+        const FPS = 60;
+        const FRAME_INTERVAL = 1000 / FPS;
+        let lastTime = 0;
+
+        let activeKeys = {};
+        let stateMouseX = 64;
+        let stateMouseY = 64;
+        let isCaptured = false;
+        let vmVariables = {};
+        let functions = {};
+        let functionArgs = {}; // Stores arguments for functions like update(dt)
+
+        const runStopBtn = document.getElementById('run-stop-btn');
+        console.log("[Pantasya Fe IDE] System Ready.");
+
+        codeInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Tab') {
+                e.preventDefault();
+                const start = codeInput.selectionStart;
+                const end = codeInput.selectionEnd;
+
+                codeInput.value = codeInput.value.substring(0, start) + '  ' + codeInput.value.substring(end);
+                codeInput.selectionStart = codeInput.selectionEnd = start + 2;
+            } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'l') {
+                e.preventDefault();
+                const lines = codeInput.value.split('\n');
+                const target = prompt(`Go to line (1 - ${lines.length}):`);
+                if (target !== null && !isNaN(target)) {
+                    const lineNum = parseInt(target, 10);
+                    if (lineNum >= 1 && lineNum <= lines.length) {
+                        let charIndex = 0;
+                        for (let i = 0; i < lineNum - 1; i++) {
+                            charIndex += lines[i].length + 1;
+                        }
+                        codeInput.focus();
+                        codeInput.setSelectionRange(charIndex, charIndex);
+                        
+                        const lineHeight = codeInput.scrollHeight / lines.length;
+                        codeInput.scrollTop = (lineNum - 1) * lineHeight;
+                    } else {
+                        alert(`Invalid line number. Please enter a value between 1 and ${lines.length}.`);
+                    }
+                }
+            }
+        });
+
+        canvas.addEventListener('click', async () => {
+            canvas.focus();
+            try {
+                if (!document.pointerLockElement) {
+                    await canvas.requestPointerLock();
+                }
+            } catch (err) {
+                console.warn("[Pantasya Fe IDE] Pointer lock rejected or not allowed:", err);
+            }
+        });
+
+        document.addEventListener('pointerlockchange', () => {
+            if (document.pointerLockElement === canvas) {
+                isCaptured = true;
+                canvas.classList.add('captured');
+                statusOverlay.textContent = "Captured (Press ESC to release)";
+                statusOverlay.style.color = "var(--accent)";
+            } else {
+                releaseCapture();
+            }
+        });
+
+        function releaseCapture() {
+            if (document.pointerLockElement === canvas) {
+                document.exitPointerLock();
+            }
+            isCaptured = false;
+            activeKeys = {};
+            canvas.classList.remove('captured');
+            statusOverlay.textContent = "Click canvas to focus & capture inputs";
+            statusOverlay.style.color = "var(--text)";
+        }
+
+        document.addEventListener('mousemove', (e) => {
+            if (!isCaptured) return;
+            stateMouseX += e.movementX;
+            stateMouseY += e.movementY;
+            stateMouseX = Math.max(0, Math.min(FB_W - 1, stateMouseX));
+            stateMouseY = Math.max(0, Math.min(FB_H - 1, stateMouseY));
+        });
+
+        window.addEventListener('keydown', (e) => {
+            if (!isCaptured) return;
+            if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(e.key)) {
+                e.preventDefault();
+            }
+            activeKeys[e.key] = true;
+        });
+
+        window.addEventListener('keyup', (e) => {
+            if (!isCaptured) return;
+            activeKeys[e.key] = false;
+        });
+
+        function pset(x, y, c) {
+            let px = x & 127;
+            let py = y & 127;
+            framebuffer[py * FB_W + px] = c & 15;
+        }
+
+        function clearScreen(c = 0) {
+            framebuffer.fill(c & 15);
+        }
+
+        function parseCodeBlocks(source) {
+            functions = {};
+            functionArgs = {};
+            vmVariables = {};
+            
+            let cleanSource = source.replace(/#\|[\s\S]*?\|#/g, '');
+
+            const cleanLines = cleanSource.split('\n').map(l => {
+                const trimmed = l.trim();
+                if (trimmed.startsWith('#!')) return '';
+                
+                const idx = l.indexOf(';;');
+                return idx !== -1 ? l.substring(0, idx) : l;
+            }).join('\n');
+
+            const regex = /\(fn\s+([^\s]+)\s*\(([^)]*)\)\s*([\s\S]*?)\)(?=\s*\(fn|\s*$)/g;
+            let match;
+            while ((match = regex.exec(cleanLines)) !== null) {
+                const name = match[1];
+                const argsStr = match[2].trim();
+                const bodyStr = match[3];
+
+                functions[name] = parseStatements(bodyStr);
+                functionArgs[name] = argsStr ? argsStr.split(/\s+/) : [];
+            }
+        }
+
+        function parseStatements(str) {
+            const statements = [];
+            let current = "";
+            let depth = 0;
+            for (let i = 0; i < str.length; i++) {
+                let char = str[i];
+                if (char === '(') depth++;
+                if (char === ')') depth--;
+                current += char;
+                if (depth === 0 && current.trim().length > 0) {
+                    statements.push(current.trim());
+                    current = "";
+                }
+            }
+            return statements;
+        }
+
+        function executeStatements(statements, context) {
+            for (let stmt of statements) {
+                evaluateStatement(stmt, context);
+            }
+        }
+
+        function evaluateStatement(stmt, context) {
+            stmt = stmt.trim();
+            if (!stmt.startsWith("(") || !stmt.endsWith(")")) return;
+
+            const inner = stmt.substring(1, stmt.length - 1).trim();
+            const parts = parseTokens(inner);
+            if (parts.length === 0) return;
+
+            const op = parts[0];
+
+            if (op === "=") {
+                const varName = parts[1];
+                const expr = parts.slice(2).join(" ");
+                context[varName] = evaluateExpression(expr, context);
+            } else if (op === "if") {
+                const condition = evaluateExpression(parts[1], context);
+                if (condition) {
+                    const thenStmt = parts.slice(2).join(" ");
+                    evaluateStatement(thenStmt, context);
+                }
+            } else if (op === "pset") {
+                const args = parts.slice(1).map(arg => evaluateExpression(arg, context));
+                if (args.length >= 3) pset(args[0], args[1], args[2]);
+            } else if (op === "cls") {
+                const args = parts.slice(1).map(arg => evaluateExpression(arg, context));
+                const color = args.length > 0 ? args[0] : 0;
+                clearScreen(color);
+            }
+        }
+
+        function evaluateExpression(expr, context) {
+            expr = expr.trim();
+            if (!isNaN(expr)) return parseFloat(expr);
+            if (context[expr] !== undefined) return context[expr];
+            if (expr === "time") return performance.now();
+            if (expr === "mouse-x") return stateMouseX;
+            if (expr === "mouse-y") return stateMouseY;
+            if (expr === "true" || expr === "t") return true;
+            if (expr === "false" || expr === "nil") return false;
+            if (expr.startsWith('"') && expr.endsWith('"')) return expr.slice(1, -1);
+
+            if (expr.startsWith("(") && expr.endsWith(")")) {
+                const inner = expr.substring(1, expr.length - 1).trim();
+                const parts = parseTokens(inner);
+                const op = parts[0];
+                const args = parts.slice(1).map(arg => evaluateExpression(arg, context));
+
+                if (op === "key") {
+                    const targetKey = args[0];
+                    return isCaptured ? !!activeKeys[targetKey] : false;
+                }
+                if (op === "+") return args.reduce((a, b) => a + b, 0);
+                if (op === "-") return args.reduce((a, b) => a - b);
+                if (op === "*") return args.reduce((a, b) => a * b, 1);
+                if (op === "/") return args[0] / args[1];
+                if (op === "mod") return args[0] % args[1];
+                if (op === "floor") return Math.floor(args[0]);
+                if (op === "=") return String(args[0]) === String(args[1]);
+                if (op === "<") return args[0] < args[1];
+                if (op === ">") return args[0] > args[1];
+            }
+            return 0;
+        }
+
+        function parseTokens(str) {
+            const tokens = [];
+            let current = "";
+            let depth = 0;
+            let inString = false;
+
+            for (let i = 0; i < str.length; i++) {
+                let char = str[i];
+                if (char === '"') inString = !inString;
+                if (!inString) {
+                    if (char === '(') depth++;
+                    if (char === ')') depth--;
+                }
+                if (char === ' ' && depth === 0 && !inString) {
+                    if (current.trim().length > 0) tokens.push(current.trim());
+                    current = "";
+                } else {
+                    current += char;
+                }
+            }
+            if (current.trim().length > 0) tokens.push(current.trim());
+            return tokens;
+        }
+
+        function runLoop(timestamp) {
+            if (!isRunning) return;
+
+            animationFrameId = requestAnimationFrame(runLoop);
+
+            const elapsed = timestamp - lastTime;
+
+            if (elapsed >= FRAME_INTERVAL) {
+                const dt = elapsed / 1000.0; // Delta time in seconds (~0.0166 for 60fps)
+                lastTime = timestamp - (elapsed % FRAME_INTERVAL);
+                frameCount++;
+
+                try {
+                    vmVariables['time'] = performance.now();
+                    vmVariables['mouse-x'] = stateMouseX;
+                    vmVariables['mouse-y'] = stateMouseY;
+                    vmVariables['frame'] = frameCount;
+
+                    if (functions['update']) {
+                        // Bind parameter names (like dt) to their evaluated runtime values
+                        const updateArgs = functionArgs['update'] || [];
+                        let frameContext = Object.create(vmVariables);
+                        if (updateArgs.length > 0 && updateArgs[0] === 'dt') {
+                            frameContext['dt'] = dt;
+                        }
+                        executeStatements(functions['update'], frameContext);
+                    }
+
+                    if (functions['draw']) {
+                        executeStatements(functions['draw'], vmVariables);
+                    }
+                } catch (err) {
+                    console.error(`[Pantasya Fe IDE] Error: ${err.message}`);
+                    stopExecution();
+                    return;
+                }
+
+                for (let i = 0; i < framebuffer.length; i++) {
+                    buf32[i] = pal32[framebuffer[i]];
+                }
+                ctx.putImageData(imgData, 0, 0);
+            }
+        }
+
+        function rebootVMAndRun() {
+            stopExecution();
+            clearScreen(0);
+            frameCount = 0;
+            
+            const userCode = document.getElementById('code-input').value;
+            parseCodeBlocks(userCode);
+
+            vmVariables['time'] = performance.now();
+            vmVariables['mouse-x'] = stateMouseX;
+            vmVariables['mouse-y'] = stateMouseY;
+            vmVariables['frame'] = 0;
+
+            if (functions['setup']) {
+                executeStatements(functions['setup'], vmVariables);
+            }
+
+            isRunning = true;
+            lastTime = performance.now();
+            runStopBtn.textContent = "STOP";
+            runStopBtn.classList.add("running");
+            console.log("[Pantasya Fe IDE] VM Rebooted with dt support.");
+            
+            animationFrameId = requestAnimationFrame(runLoop);
+        }
+
+        function stopExecution() {
+            if (!isRunning) return;
+            isRunning = false;
+            releaseCapture();
+            if (animationFrameId) cancelAnimationFrame(animationFrameId);
+            runStopBtn.textContent = "RUN";
+            runStopBtn.classList.remove("running");
+            console.log("[Pantasya Fe IDE] Execution stopped.");
+        }
+
+        runStopBtn.addEventListener('click', () => {
+            if (isRunning) {
+                stopExecution();
+            } else {
+                rebootVMAndRun();
+            }
+        });
+
+        document.getElementById('download-btn').addEventListener('click', () => {
+            const code = document.getElementById('code-input').value;
+            const blob = new Blob([code], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'script.fe';
+            a.click();
+            URL.revokeObjectURL(url);
+            console.log("[Pantasya Fe IDE] Saved script.fe");
+        });
+
+        document.getElementById('upload-file').addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(evt) {
+                document.getElementById('code-input').value = evt.target.result;
+                console.log(`[Pantasya Fe IDE] Loaded file: ${file.name}`);
+            };
+            reader.readAsText(file);
+        });
+    </script>
+</body>
+</html>
